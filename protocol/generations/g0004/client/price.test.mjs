@@ -6,13 +6,16 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {activeBin, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
+import {activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
   refreshPrice} from './instructions/price.mjs';
 import {depthsOf, priceSource} from './price-steps.mjs';
 
 const fixtures = JSON.parse(readFileSync(new URL('../harness/fixtures/price_accounts.json', import.meta.url)));
 const pool = (name, venue) => ({address: fixtures[`pool.${name}`].address, venue,
   data: Buffer.from(fixtures[`pool.${name}`].data, 'hex')});
+/** An account of the fixtures as a node gives it. */
+const account = key => ({address: fixtures[key].address, owner: fixtures[key].owner,
+  data: Buffer.from(fixtures[key].data, 'hex')});
 const vaults = name => ['vaultCoin', 'vaultPc', 'lpMint'].map(of => fixtures[`${name}.${of}`].address);
 const solUsdc = pool('solusdc', VENUE.raydiumV4);
 const near = pool('near', VENUE.raydiumCpmm);
@@ -67,8 +70,7 @@ test('a price record is looked at through the venues that it names', async () =>
 });
 
 test('a Whirlpool takes its vaults, a filler in the fourth place, and at Init its Oracle there', () => {
-  const pool = name => ({address: fixtures[`whirl.${name}`].address, venue: VENUE.whirlpool,
-    data: Buffer.from(fixtures[`whirl.${name}`].data, 'hex')});
+  const pool = name => ({...account(`whirl.${name}`), venue: VENUE.whirlpool});
   const at = name => fixtures[`whirl.${name}`].address;
   const sol = pool('solusdc');
   assert.deepEqual(poolAccounts(sol), [sol.address, at('solusdc.vaultA'), at('solusdc.vaultB'), null]);
@@ -91,7 +93,8 @@ const SAMPLING = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin
   confCapBps: 500};
 const pumpAt = name => fixtures[`pump.${name}`].address;
 const pumpData = name => Buffer.from(fixtures[`pump.${name}`].data, 'hex');
-const pump = name => ({address: pumpAt(name), venue: VENUE.pumpSwap, data: pumpData(name)});
+const pump = name => ({...account(`pump.${name}`), venue: VENUE.pumpSwap});
+const pumpVaults = name => ['baseVault', 'quoteVault'].map(of => account(`pump.${name}.${of}`));
 
 test('a PumpSwap pool names its vaults and LP mint, and the configuration stands in the shared place', () => {
   assert.equal(PUMPSWAP_CONFIG, fixtures['pump.config'].address);
@@ -107,16 +110,15 @@ test('a PumpSwap pool names its vaults and LP mint, and the configuration stands
   assert.equal(new Set(keys(refresh)).size, refresh.keys.length);
 });
 
-test('the depth is the quote that moves the price: what a reserve pool holds, or a Whirlpool\'s active liquidity', () => {
-  const amounts = name => ['baseVault', 'quoteVault'].map(of => pumpData(`${name}.${of}`));
+test('the depth is the quote at the price: what a reserve pool holds, or a Whirlpool\'s active liquidity', () => {
   const troll = pump('troll');
   const fees = troll.data.readBigUInt64LE(271) + troll.data.readBigUInt64LE(279);
-  assert.equal(quoteDepth(troll, false, amounts('troll')), amounts('troll')[1].readBigUInt64LE(64) - fees);
+  assert.equal(quoteDepth(troll, false, pumpVaults('troll')), pumpVaults('troll')[1].data.readBigUInt64LE(64) - fees);
   const whirl = Buffer.from(fixtures['whirl.solusdc'].data, 'hex');
   const wide = at => whirl.readBigUInt64LE(at) + (whirl.readBigUInt64LE(at + 8) << 64n);
-  const sol = {venue: VENUE.whirlpool, data: whirl};
-  assert.equal(quoteDepth(sol, false), (wide(49) * wide(65)) >> 64n);
-  assert.equal(quoteDepth(sol, true), (wide(49) << 64n) / wide(65));
+  const sol = {...account('whirl.solusdc'), venue: VENUE.whirlpool};
+  assert.equal(quoteDepth(sol, false, []), (wide(49) * wide(65)) >> 64n);
+  assert.equal(quoteDepth(sol, true, []), (wide(49) << 64n) / wide(65));
 });
 
 test('the proposed minimum is the largest power of two within a quarter of the depth', () => {
@@ -127,8 +129,7 @@ test('the proposed minimum is the largest power of two within a quarter of the d
 
 test('Init writes the two exponents behind the venues', () => {
   const at = name => fixtures[`whirl.${name}`].address;
-  const whirl = name => ({address: at(name), venue: VENUE.whirlpool,
-    data: Buffer.from(fixtures[`whirl.${name}`].data, 'hex')});
+  const whirl = name => ({...account(`whirl.${name}`), venue: VENUE.whirlpool});
   const request = {priceProgram: PROGRAM, price: PRICE, baseMint: pumpAt('troll.baseMint'), unit: 3, sampling: SAMPLING};
   const bytes = extra => [...initPrice({...request, ...extra}).data.subarray(0, 8)];
   assert.deepEqual(bytes({pool: pump('troll'), hop: whirl('solusdc'), depth: 33, hopDepth: 41}),
@@ -137,7 +138,7 @@ test('Init writes the two exponents behind the venues', () => {
 });
 
 test('a minimum left out is a quarter of today\'s depth, and a reserve pool without its vaults is not opened', () => {
-  const amounts = ['baseVault', 'quoteVault'].map(of => pumpData(`pumpusdc.${of}`));
+  const amounts = pumpVaults('pumpusdc');
   const request = {priceProgram: PROGRAM, price: PRICE, baseMint: pumpAt('pumpusdc.baseMint'), unit: 3, sampling: SAMPLING};
   const usdc = {...pump('pumpusdc'), vaults: amounts};
   assert.equal(initPrice({...request, pool: usdc}).data[4], proposedDepth(quoteDepth(usdc, false, amounts)));
@@ -146,9 +147,9 @@ test('a minimum left out is a quarter of today\'s depth, and a reserve pool with
   assert.throws(() => initPrice({...request, pool: pump('pumpusdc')}), /name its least depth/);
   // seven units hold no positive minimum: it is not dropped without a word
   const holds = (at, amount) => {
-    const data = Buffer.from(amounts[1]);
+    const data = Buffer.from(amounts[1].data);
     data.writeBigUInt64LE(at + amount, 64);
-    return {...pump('pumpusdc'), vaults: [amounts[0], data]};
+    return {...pump('pumpusdc'), vaults: [amounts[0], {...amounts[1], data}]};
   };
   const fees = pump('pumpusdc').data.readBigUInt64LE(271) + pump('pumpusdc').data.readBigUInt64LE(279);
   assert.throws(() => initPrice({...request, pool: holds(fees, 7n)}), /name 0 to open it without one/);
@@ -162,11 +163,10 @@ test('a price account\'s two minima stand beside the depth its pools have now', 
   record.set(pack(['key', pumpAt('pumpusdc')]), 136);
   record.set(pack(['key', pumpAt('pumpusdc')]), 168);
   record.set([VENUE.pumpSwap, VENUE.pumpSwap, 20, 63], 233);
-  const vault = at => pumpData(`pumpusdc.${at}`);
-  const byKey = new Map([[PRICE, {owner: PROGRAM, data: record}], [pumpAt('pumpusdc'), {data: pump('pumpusdc').data}],
-    [pumpAt('pumpusdc.baseVault'), {data: vault('baseVault')}], [pumpAt('pumpusdc.quoteVault'), {data: vault('quoteVault')}]]);
+  const byKey = new Map([[PRICE, {owner: PROGRAM, data: record}], [pumpAt('pumpusdc'), pump('pumpusdc')],
+    ...pumpVaults('pumpusdc').map(vault => [vault.address, vault])]);
   const found = await depthsOf({load: async keys => keys.map(key => byKey.get(key))}, PRICE);
-  const depth = quoteDepth(pump('pumpusdc'), false, [vault('baseVault'), vault('quoteVault')]);
+  const depth = quoteDepth(pump('pumpusdc'), false, pumpVaults('pumpusdc'));
   assert.deepEqual(found.map(of => [of.depth, of.minimum]), [[depth, 1n << 20n], [depth, 1n << 63n]]);
 });
 
@@ -179,28 +179,34 @@ test('a collection of fees between two reads changes no depth that is shown', as
   assert.ok(fees > 0n);
   // after the first answer the protocol collects its fees: the pool owes less and its vault holds less
   let collected = false;
-  const account = key => {
+  const answerTo = key => {
     if (key === PRICE) return {owner: PROGRAM, data: record};
     const name = key === pumpAt('pumpusdc') ? 'pumpusdc' : ['baseVault', 'quoteVault']
       .map(of => `pumpusdc.${of}`).find(of => pumpAt(of) === key);
     const data = pumpData(name);
     if (collected && name === 'pumpusdc') data.writeBigUInt64LE(0n, 271);
     if (collected && name === 'pumpusdc.quoteVault') data.writeBigUInt64LE(data.readBigUInt64LE(64) - fees, 64);
-    return {data};
+    return {owner: account(`pump.${name}`).owner, data};
   };
   const node = {load: async keys => {
-    const answer = keys.map(account);
+    const answer = keys.map(answerTo);
     if (keys.includes(pumpAt('pumpusdc'))) collected = true;
     return answer;
   }};
-  const amounts = ['baseVault', 'quoteVault'].map(of => pumpData(`pumpusdc.${of}`));
   const found = await depthsOf(node, PRICE);
-  assert.deepEqual(found.map(of => of.depth), [quoteDepth(pump('pumpusdc'), false, amounts)]);
+  assert.deepEqual(found.map(of => of.depth), [quoteDepth(pump('pumpusdc'), false, pumpVaults('pumpusdc'))]);
 });
 
 const dlmmAt = name => fixtures[`dlmm.${name}`].address;
-const dlmmData = name => Buffer.from(fixtures[`dlmm.${name}`].data, 'hex');
-const dlmm = name => ({address: dlmmAt(name), venue: VENUE.meteoraDlmm, data: dlmmData(name), bins: dlmmData(`${name}.bins`)});
+const dlmm = name => ({...account(`dlmm.${name}`), venue: VENUE.meteoraDlmm, bins: account(`dlmm.${name}.bins`)});
+/** The pool standing at bin `id`, with an array of that bin's index. */
+const standing = (pool, id) => {
+  const data = Buffer.from(pool.data);
+  const bins = Buffer.from(pool.bins.data);
+  data.writeInt32LE(id, 76);
+  bins.writeBigInt64LE(BigInt(Math.floor(id / 70)), 8);
+  return {...pool, data, bins: {...pool.bins, data: bins}};
+};
 
 test('a DLMM pool takes its reserves and the bin array of its active bin, which the client derives', () => {
   for (const name of ['trump', 'jupsol', 'solusdc']) {
@@ -208,11 +214,7 @@ test('a DLMM pool takes its reserves and the bin array of its active bin, which 
       [dlmmAt(name), dlmmAt(`${name}.reserveX`), dlmmAt(`${name}.reserveY`), dlmmAt(`${name}.bins`)]);
   }
   // the array of index floor(id / 70), on both sides of zero
-  const at = id => {
-    const data = Buffer.from(dlmmData('trump'));
-    data.writeInt32LE(id, 76);
-    return activeBin(data);
-  };
+  const at = id => activeBin(standing(dlmm('trump'), id).data);
   assert.deepEqual([at(-71), at(-70), at(-1), at(0), at(69), at(70)].map(bin => [bin.index, bin.offset]),
     [[-2n, 69], [-1n, 0], [-1n, 69], [0n, 0], [0n, 69], [1n, 0]]);
 });
@@ -220,20 +222,95 @@ test('a DLMM pool takes its reserves and the bin array of its active bin, which 
 test('the depth of a DLMM pool is the active bin and its neighbour on the quote side within the array', () => {
   const pool = dlmm('trump');
   const {offset} = activeBin(pool.data);
-  const amount = (place, side) => pool.bins.readBigUInt64LE(56 + place * 144 + side);
+  const amount = (place, side) => pool.bins.data.readBigUInt64LE(56 + place * 144 + side);
+  const depth = (of, first) => quoteDepth(of, first, [of.bins]);
   assert.ok(offset > 0 && offset < 69);
-  assert.equal(quoteDepth(pool, false, [pool.bins]), amount(offset, 8) + amount(offset - 1, 8));
-  assert.equal(quoteDepth(pool, true, [pool.bins]), amount(offset, 0) + amount(offset + 1, 0));
+  assert.equal(depth(pool, false), amount(offset, 8) + amount(offset - 1, 8));
+  assert.equal(depth(pool, true), amount(offset, 0) + amount(offset + 1, 0));
   // at an end of the array the neighbour is in another one and does not count
-  const data = Buffer.from(pool.data);
-  data.writeInt32LE(-4 * 70, 76);
-  assert.equal(quoteDepth({...pool, data}, false, [pool.bins]), amount(0, 8));
-  data.writeInt32LE(-700, 76);
-  assert.throws(() => quoteDepth({...pool, data}, false, [pool.bins]), /not that of the active bin/);
+  assert.equal(depth(standing(pool, -4 * 70), false), amount(0, 8));
   const request = {priceProgram: PROGRAM, price: PRICE, baseMint: dlmmAt('trump.mintX'), unit: 3, sampling: SAMPLING};
   const written = initPrice({...request, pool});
   assert.equal(written.data[2], VENUE.meteoraDlmm);
-  assert.equal(written.data[4], proposedDepth(quoteDepth(pool, false, [pool.bins])));
+  assert.equal(written.data[4], proposedDepth(depth(pool, false)));
   const {bins, ...without} = pool;
   assert.throws(() => initPrice({...request, pool: without}), /pool\.bins/);
+});
+
+test('limit orders count on their own side, in a pool that takes them', () => {
+  const pool = dlmm('trump');
+  const {offset} = activeBin(pool.data);
+  const plain = [false, true].map(first => quoteDepth(pool, first, [pool.bins]));
+  const bins = Buffer.from(pool.bins.data);
+  const place = 56 + offset * 144;
+  bins.writeBigUInt64LE(5n, place + 112);
+  bins.writeBigUInt64LE(7n, place + 128);
+  bins[place + 140] = 0;
+  const resting = (kind, reward) => {
+    const data = Buffer.from(pool.data);
+    data[35] = kind;
+    data.fill(0, 264, 296);
+    data.fill(0, 408, 440);
+    data[408] = reward;
+    return [false, true].map((first, at) => quoteDepth({...pool, data}, first, [{...pool.bins, data: bins}]) - plain[at]);
+  };
+  // bids hold the second token
+  assert.deepEqual(resting(2, 1), [12n, 0n]);
+  assert.deepEqual(resting(0, 0), [12n, 0n]);
+  assert.deepEqual(resting(0, 1), [0n, 0n]);
+  assert.deepEqual(resting(1, 0), [0n, 0n]);
+  bins[place + 140] = 1;
+  assert.deepEqual(resting(2, 0), [0n, 12n]);
+});
+
+test('no depth is computed from an account that is not the pool\'s', () => {
+  const pool = dlmm('trump');
+  const array = (change, owner = pool.bins.owner) => {
+    const data = Buffer.from(pool.bins.data);
+    change(data);
+    return () => quoteDepth(pool, false, [{...pool.bins, owner, data}]);
+  };
+  assert.throws(array(() => {}, PROGRAM), /the bin array is not that of the pool/);
+  assert.throws(array(data => { data[0] ^= 1; }), /the bin array/);
+  assert.throws(array(data => { data[24] ^= 1; }), /the bin array/);
+  assert.throws(array(data => { data[8] ^= 1; }), /not that of the active bin/);
+  assert.throws(() => quoteDepth(pool, false, [{...pool.bins, data: pool.bins.data.subarray(1)}]), /the bin array/);
+  assert.throws(() => quoteDepth({...pool, owner: PROGRAM}, false, [pool.bins]), /no pool of venue/);
+  const usdc = pump('pumpusdc');
+  const [base, quote] = pumpVaults('pumpusdc');
+  assert.throws(() => quoteDepth(usdc, false, [base, base]), /the second vault/);
+  assert.throws(() => quoteDepth(usdc, false, [base, {...quote, owner: PROGRAM}]), /the second vault/);
+  for (const at of [0, 108]) {
+    const data = Buffer.from(quote.data);
+    data[at] ^= 1;
+    assert.throws(() => quoteDepth(usdc, false, [base, {...quote, data}]), /the second vault/, `${at}`);
+  }
+});
+
+test('a DLMM pool that moves into another array between two reads is found again, twice at most', async () => {
+  const record = Buffer.alloc(304);
+  record.set(pack(['u8', 0]), 8);
+  record.set(pack(['key', dlmmAt('trump')]), 136);
+  record.set([VENUE.meteoraDlmm, 0, 20], 233);
+  const pool = dlmm('trump');
+  const there = standing(pool, -4 * 70 - 1);
+  const other = binArrayAddress(there);
+  const run = async moves => {
+    let reads = 0;
+    const node = {load: async keys => keys.map(key => {
+      if (key === PRICE) return {owner: PROGRAM, data: record};
+      // the pool moves between the discovery and the combined read, `moves` times
+      const moved = Math.ceil(reads / 2) <= moves && reads % 2 === 1;
+      if (key === dlmmAt('trump')) {
+        reads++;
+        return moved ? {owner: pool.owner, data: there.data} : {owner: pool.owner, data: pool.data};
+      }
+      assert.ok(key === pool.bins.address || key === other);
+      return pool.bins;
+    })};
+    return depthsOf(node, PRICE);
+  };
+  assert.equal((await run(0)).length, 1);
+  assert.equal((await run(2)).length, 1);
+  assert.deepEqual(await run(3), []);
 });

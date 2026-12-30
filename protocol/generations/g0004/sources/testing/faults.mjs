@@ -106,7 +106,8 @@ export const FAULTS = {
   pump_boost: inPrice(['base, held, base, held⟩', 'base, held, base, held + boost⟩']),
   dlmm_array: inPrice(['Query.check (← Query.same (.field binArray Dlmm.arrayPool) (.account pool)) errPool', 'Query.check true errPool']),
   dlmm_index: inPrice(['Query.check ((← Query.word binArray Dlmm.arrayIndex) == shifted / Dlmm.perArray - Dlmm.below) errPool', 'Query.check true errPool']),
-  dlmm_edge: inPrice(['addUp y (pick under nextY 0)⟩', 'addUp y nextY⟩']),
+  dlmm_edge: inPrice(['addUp at_.2 (pick under previous.2 0)⟩', 'addUp at_.2 previous.2⟩']),
+  dlmm_orders: inPrice(['(both (kind == 0) (both first second))', '(kind == 0)']),
   depth: inPrice(['Query.Scalar.require (deepPool p ((s.state >>> 8) &&& 0xFF) s.unitWord) errDepth', 'Query.Scalar.require true errDepth']),
 };
 

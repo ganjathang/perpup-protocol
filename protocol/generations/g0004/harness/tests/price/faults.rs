@@ -129,6 +129,23 @@ fn faulty_readers_are_caught() {
     w.init_deep(&pool, None, 3, (31, 0)).unwrap();
     caught("dlmm_edge");
 
+    // the bytes of a rewarded pool's bin counted as limit orders
+    let mut w = changed_build("dlmm_orders");
+    let pool = w.dlmm("trump");
+    let id = i32::from_le_bytes(w.data(pool.pool)[76..80].try_into().unwrap());
+    let at = 56 + 144 * id.rem_euclid(70) as usize;
+    w.change(pool.pool, |a| {
+        a.data[35] = 0;
+        a.data[264] = 1;
+    });
+    w.change(pool.lp_mint, |a| {
+        a.data[at..at + 16].fill(0);
+        set(&mut a.data, at + 112, 1);
+        a.data[at + 140] = 0;
+    });
+    w.init(&pool, 3, WORKING).unwrap();
+    caught("dlmm_orders");
+
     // the minimum not asked of a later look
     let mut w = changed_build("depth");
     let pool = w.pool((solana_address::Address::new_unique(), 6), (USDC, 6), Reserves::of(1_000_000_000, 1 << 30));

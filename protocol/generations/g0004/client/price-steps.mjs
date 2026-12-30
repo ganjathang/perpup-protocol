@@ -10,7 +10,7 @@ import {ADAPTER_SIZE, readAdapter} from './adapter-accounts.mjs';
 import {oracleAuthorityAddress} from './addresses.mjs';
 import {recordPrice} from './instructions/adapter.mjs';
 import * as lp from './instructions/lp.mjs';
-import {depthAccounts, poolAccounts, quoteDepth, refreshPrice, refreshPyth} from './instructions/price.mjs';
+import {binArrayAddress, depthAccounts, poolAccounts, quoteDepth, VENUE, refreshPrice, refreshPyth} from './instructions/price.mjs';
 import {fields} from './records.mjs';
 
 const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
@@ -38,7 +38,7 @@ export async function priceSource(node, key) {
   const pools = [];
   for (const [address, venue] of sources) {
     const [found] = await node.load([address]);
-    const pool = found && {address, venue, data: found.data};
+    const pool = found && {address, venue, owner: found.owner, data: found.data};
     if (!pool || !poolAccounts(pool)) return {pyth, record, instruction: null};
     pools.push(pool);
   }
@@ -49,27 +49,37 @@ export async function priceSource(node, key) {
 }
 
 /**
- * For each pool of the price account at `key`: its depth now and the least that the account asks, both in raw units of
- * the pool's quote, the least 0n for none. Empty for a Pyth source and where the account or a pool cannot be read.
+ * For each pool of the price account at `key`: the quote at its price now and the least that the account asks, both in
+ * raw units of the pool's quote, the least 0n for none. Empty for a Pyth source and where the account or a pool cannot be
+ * read.
  */
 export async function depthsOf(node, key) {
-  const source = await priceSource(node, key);
-  if (!source?.instruction || source.pyth) return [];
-  // Fees stand in a pool and holdings in its vaults: a collection moves both, so one read takes every pool with the
-  // accounts that its depth is read from. A Whirlpool's depth comes from the pool alone.
-  const places = source.pools.map(pool => [pool.address, ...depthAccounts(pool)]);
-  const accounts = await node.load(places.flat());
-  if (accounts.some(account => !account)) return [];
-  const found = [];
-  for (const [place, {address, venue}] of source.pools.entries()) {
-    const [{data}, ...held] = accounts.splice(0, places[place].length);
-    const pool = {address, venue, data};
-    const exponent = [source.record.depth, source.record.hopDepth][place];
-    // bit 0 of the flags says for the first pool, bit 1 for the hop, that the quote is the pool's first token
-    found.push({pool: pool.address, depth: quoteDepth(pool, (source.record.flags >> place & 1) === 1, held.map(account => account.data)),
-      minimum: exponent ? 1n << BigInt(exponent) : 0n});
+  // a DLMM pool whose price moves into another bin array between the two reads is found again, twice at most
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const source = await priceSource(node, key);
+    if (!source?.instruction || source.pyth) return [];
+    // Fees stand in a pool and holdings in its vaults: a collection moves both, so one read takes every pool with the
+    // accounts that its depth is read from. A Whirlpool's depth comes from the pool alone.
+    const places = source.pools.map(pool => [pool.address, ...depthAccounts(pool)]);
+    const addresses = places.flat();
+    const accounts = await node.load(addresses);
+    if (accounts.some(account => !account)) return [];
+    const read = accounts.map(({owner, data}, at) => ({address: addresses[at], owner, data}));
+    const pools = source.pools.map(({venue}, place) => {
+      const [{address, owner, data}, ...held] = read.splice(0, places[place].length);
+      return {pool: {address, venue, owner, data}, held};
+    });
+    const moved = pools.some(({pool, held}) =>
+      pool.venue === VENUE.meteoraDlmm && poolAccounts(pool) && binArrayAddress(pool) !== held[0].address);
+    if (moved) continue;
+    return pools.map(({pool, held}, place) => {
+      const exponent = [source.record.depth, source.record.hopDepth][place];
+      // bit 0 of the flags says for the first pool, bit 1 for the hop, that the quote is the pool's first token
+      return {pool: pool.address, depth: quoteDepth(pool, (source.record.flags >> place & 1) === 1, held),
+        minimum: exponent ? 1n << BigInt(exponent) : 0n};
+    });
   }
-  return found;
+  return [];
 }
 
 /** `depthsOf` in words, one line for each pool. */

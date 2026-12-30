@@ -288,9 +288,36 @@ def dlmmHere {n : Nat} (x : Inputs (Fin n)) (pool : Fin n) : UInt64 := 56 + dlmm
 def wordAt {n : Nat} (x : Inputs (Fin n)) (account : Fin n) (at_ : UInt64) : UInt64 :=
   byteArrayReadU64 (x.acct account).data at_.toNat
 
+/-- Whether a DLMM pool takes limit orders (`takesOrders`). -/
+def dlmmOrders {n : Nat} (x : Inputs (Fin n)) (pool : Fin n) : Bool :=
+  either (byteArrayRead (x.acct pool).data 35 == 2) (both (byteArrayRead (x.acct pool).data 35 == 0)
+    (both (decide (byteArrayReadPubkey (x.acct pool).data 264 = ⟨0, 0, 0, 0⟩))
+      (decide (byteArrayReadPubkey (x.acct pool).data 408 = ⟨0, 0, 0, 0⟩))))
+
+/-- What the bin at `at_` of an array holds of the two tokens for a swap (`binSides`). -/
+def sidesAt {n : Nat} (x : Inputs (Fin n)) (binArray : Fin n) (at_ : UInt64) (orders : Bool) : UInt64 × UInt64 :=
+  let waiting := addUp (wordAt x binArray (at_ + 112)) (wordAt x binArray (at_ + 128))
+  let side := byteArrayRead (x.acct binArray).data (at_ + 140).toNat
+  (addUp (wordAt x binArray at_) (pick (both orders (side > 0)) waiting 0),
+    addUp (wordAt x binArray (at_ + 8)) (pick (both orders (side == 0)) waiting 0))
+
+theorem binSides_ok {n l : Nat} {x : Inputs (Fin n)} {binArray : Fin n} {at_ : UInt64} {orders : Bool}
+    {v : UInt64 × UInt64} (h : (binSides (l := l) binArray at_ orders).eval x = .ok v) :
+    v = sidesAt x binArray at_ orders := by
+  unfold binSides at h
+  query_ok [] at h
+  exact h.symm
+
+theorem takesOrders_ok {n l : Nat} {x : Inputs (Fin n)} {pool : Fin n} {v : Bool}
+    (h : (takesOrders (l := l) pool).eval x = .ok v) : v = dlmmOrders x pool := by
+  unfold takesOrders at h
+  query_ok [pubkeyFieldEqConst] at h
+  exact h.symm
+
 /-- The account at `pool` is an enabled Meteora DLMM pool, and `binArray` is Meteora's array of this pool that holds its
 active bin, which is not empty. `p` is the ratio of the price that the bin stores (`Concentrated.ratioOfBin`), with no
-reserve figures and no LP count; the depth of a side is what the active bin and its neighbour in the array hold of it. -/
+reserve figures and no LP count; the depth of a side is what the active bin and its neighbour in the array hold of it
+(`sidesAt`, limit orders included). -/
 structure DlmmIs {n : Nat} (x : Inputs (Fin n)) (pool binArray : Fin n) (p : PoolSeen) : Prop where
   owner : (x.acct pool).owner = Ids.METEORA_DLMM
   size : UInt64.ofNat (x.acct pool).data.size = 904
@@ -301,22 +328,30 @@ structure DlmmIs {n : Nat} (x : Inputs (Fin n)) (pool binArray : Fin n) (p : Poo
   arrayDiscriminator : byteArrayReadU64 (x.acct binArray).data 0 = Dlmm.arrayDiscriminator
   ofPool : byteArrayReadPubkey (x.acct binArray).data 24 = x.key pool
   index : byteArrayReadU64 (x.acct binArray).data 8 = dlmmShifted x pool / 70 - 30678338
-  holds : wordAt x binArray (dlmmHere x pool) ||| wordAt x binArray (dlmmHere x pool + 8) ≠ 0
+  holds : (sidesAt x binArray (dlmmHere x pool) (dlmmOrders x pool)).1 |||
+    (sidesAt x binArray (dlmmHere x pool) (dlmmOrders x pool)).2 ≠ 0
   seen : ∃ r, (Concentrated.ratioOfBin (wordAt x binArray (dlmmHere x pool + 24))
       (wordAt x binArray (dlmmHere x pool + 16))).eval = .ok r ∧
     p = ⟨r.first, r.second, 0, 0, 0, 0,
-      addUp (wordAt x binArray (dlmmHere x pool))
+      addUp (sidesAt x binArray (dlmmHere x pool) (dlmmOrders x pool)).1
         (pick (dlmmShifted x pool % 70 < 69)
-          (wordAt x binArray (pick (dlmmShifted x pool % 70 < 69) (dlmmHere x pool + 144) (dlmmHere x pool))) 0),
-      addUp (wordAt x binArray (dlmmHere x pool + 8))
+          (sidesAt x binArray (pick (dlmmShifted x pool % 70 < 69) (dlmmHere x pool + 144) (dlmmHere x pool))
+            (dlmmOrders x pool)).1 0),
+      addUp (sidesAt x binArray (dlmmHere x pool) (dlmmOrders x pool)).2
         (pick (dlmmShifted x pool % 70 > 0)
-          (wordAt x binArray (pick (dlmmShifted x pool % 70 > 0) (dlmmHere x pool - 144) (dlmmHere x pool) + 8)) 0)⟩
+          (sidesAt x binArray (pick (dlmmShifted x pool % 70 > 0) (dlmmHere x pool - 144) (dlmmHere x pool))
+            (dlmmOrders x pool)).2 0)⟩
 
 theorem readDlmm_ok {n l : Nat} {x : Inputs (Fin n)} {pool binArray : Fin n} {p : PoolSeen}
     (h : (readDlmm (l := l) pool binArray).eval x = .ok p) : DlmmIs x pool binArray p := by
   unfold readDlmm at h
   query_ok [keyEqConst, Query.size] at h
-  obtain ⟨o, s, d, enabled, ao, asize, ad, of, index, holds, r, priced, rfl⟩ := h
+  obtain ⟨o, s, d, enabled, ao, asize, ad, of, index, orders, ordered, here, sided, holds, r, priced, next, above,
+    previous, below, rfl⟩ := h
+  obtain rfl := takesOrders_ok ordered
+  obtain rfl := binSides_ok sided
+  obtain rfl := binSides_ok above
+  obtain rfl := binSides_ok below
   exact ⟨o, s, d, enabled, ao, asize, ad, of, index, holds, r, priced, rfl⟩
 
 /-- The pool of a leg and its accounts, as the venue of the leg says. -/

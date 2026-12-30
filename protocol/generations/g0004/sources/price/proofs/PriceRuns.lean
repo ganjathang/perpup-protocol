@@ -447,6 +447,36 @@ theorem binAt_is (s : UInt64) : (56 + s % 70 * 144 : UInt64).toNat = 56 + (s % 7
   simp only [UInt64.reduceToNat]
   omega
 
+/-- A bin inside a bin array is read inside it. -/
+theorem binSides_bounded {n l : Nat} {x : Inputs (Fin n)} (binArray : Fin n) (at_ : UInt64) (orders : Bool)
+    (long : UInt64.ofNat (x.acct binArray).data.size = 10136) (inside : at_.toNat + 144 ≤ 10136) :
+    (binSides (l := l) binArray at_ orders).bounded x := by
+  have q : ∀ (o : UInt64) (w : Nat), o.toNat ≤ 140 → 0 < w → o.toNat + w ≤ 144 → Fits x binArray (at_ + o) w :=
+    fun o w _ _ h => by
+      refine fits_of_size long ?_
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+      simp only [UInt64.reduceToNat]
+      omega
+  have first : Fits x binArray at_ 8 := fits_of_size long (by simp only [UInt64.reduceToNat]; omega)
+  unfold binSides
+  refine bind_bounded _ _ _ first fun _ _ => ?_
+  refine bind_bounded _ _ _ (q _ _ (by decide) (by decide) (by decide)) fun _ _ => ?_
+  refine bind_bounded _ _ _ (q _ _ (by decide) (by decide) (by decide)) fun _ _ => ?_
+  refine bind_bounded _ _ _ (q _ _ (by decide) (by decide) (by decide)) fun _ _ => ?_
+  exact bind_bounded _ _ _ (q _ _ (by decide) (by decide) (by decide)) fun _ _ => trivial
+
+/-- The reads that say whether a DLMM pool takes limit orders are inside the pool. -/
+theorem takesOrders_bounded {n l : Nat} {x : Inputs (Fin n)} (pool : Fin n)
+    (size : UInt64.ofNat (x.acct pool).data.size = 904) : (takesOrders (l := l) pool).bounded x := by
+  have p : ∀ (o : UInt64) (w : Nat), o.toNat + w ≤ 904 → Fits x pool o w :=
+    fun o w h => fits_of_size size h
+  unfold takesOrders pubkeyFieldEqConst
+  repeat' first
+    | exact trivial
+    | exact p _ _ (by decide)
+    | exact ⟨p _ _ (by decide), trivial⟩
+    | refine bind_bounded _ _ _ ?_ (fun _ _ => ?_)
+
 /-- The bin array is read only behind a check of its size. -/
 theorem readDlmm_bounded {n l : Nat} {specs : List (Fin n × AccountSpec (Fin n))} {x : Inputs (Fin n)}
     (sat : ∀ p ∈ specs, p.2.Sat x p.1) (pool binArray : Fin n) (at_ : least specs pool = 287) :
@@ -474,18 +504,17 @@ theorem readDlmm_bounded {n l : Nat} {specs : List (Fin n × AccountSpec (Fin n)
   have long : UInt64.ofNat (x.acct binArray).data.size = 10136 := beq_iff_eq.mp (Query.check_ok.mp checked)
   have q : ∀ (o : UInt64) (w : Nat), 0 < w → o.toNat + w ≤ 10136 → Fits x binArray o w :=
     fun o w _ h => fits_of_size long h
-  have at0 : ∀ s : UInt64, Fits x binArray (56 + s % 70 * 144) 8 := fun s => by
+  have at0 : ∀ s : UInt64, (56 + s % 70 * 144 : UInt64).toNat + 144 ≤ 10136 := fun s => by
     obtain ⟨is, small⟩ := binAt_is s
-    exact q _ _ (by decide) (by omega)
+    omega
   have at_ : ∀ s o : UInt64, o.toNat ≤ 24 → Fits x binArray (56 + s % 70 * 144 + o) 8 := fun s o ho => by
     obtain ⟨is, small⟩ := binAt_is s
     refine q _ _ (by decide) ?_
     rw [UInt64.toNat_add, is, Nat.mod_eq_of_lt (by omega)]
     omega
-  have up : ∀ s : UInt64, Fits x binArray
-      (pick (s % 70 < 70 - 1) (56 + s % 70 * 144 + 144) (56 + s % 70 * 144)) 8 := fun s => by
+  have up : ∀ s : UInt64,
+      (pick (s % 70 < 70 - 1) (56 + s % 70 * 144 + 144) (56 + s % 70 * 144) : UInt64).toNat + 144 ≤ 10136 := fun s => by
     obtain ⟨is, small⟩ := binAt_is s
-    refine q _ _ (by decide) ?_
     by_cases above : s % 70 < 70 - 1
     · have lt : (s % 70).toNat < 69 := UInt64.lt_iff_toNat_lt.mp above
       rw [show decide (s % 70 < 70 - 1) = true from decide_eq_true above, show ∀ a b, pick true a b = a from fun _ _ => by
@@ -496,10 +525,9 @@ theorem readDlmm_bounded {n l : Nat} {specs : List (Fin n × AccountSpec (Fin n)
     · rw [show decide (s % 70 < 70 - 1) = false from decide_eq_false above, show ∀ a b, pick false a b = b from
         fun _ _ => by simp [pick], is]
       omega
-  have down : ∀ s : UInt64, Fits x binArray
-      (pick (s % 70 > 0) (56 + s % 70 * 144 - 144) (56 + s % 70 * 144) + 8) 8 := fun s => by
+  have down : ∀ s : UInt64,
+      (pick (s % 70 > 0) (56 + s % 70 * 144 - 144) (56 + s % 70 * 144) : UInt64).toNat + 144 ≤ 10136 := fun s => by
     obtain ⟨is, small⟩ := binAt_is s
-    refine q _ _ (by decide) ?_
     by_cases under : s % 70 > 0
     · have gt : 0 < (s % 70).toNat := UInt64.lt_iff_toNat_lt.mp under
       have le : (144 : UInt64) ≤ 56 + s % 70 * 144 := by
@@ -507,14 +535,11 @@ theorem readDlmm_bounded {n l : Nat} {specs : List (Fin n × AccountSpec (Fin n)
         simp only [UInt64.reduceToNat]
         omega
       rw [show decide (s % 70 > 0) = true from decide_eq_true under, show ∀ a b, pick true a b = a from fun _ _ => by
-        simp [pick], UInt64.toNat_add, UInt64.toNat_sub_of_le _ _ le, is]
+        simp [pick], UInt64.toNat_sub_of_le _ _ le, is]
       simp only [UInt64.reduceToNat]
-      rw [Nat.mod_eq_of_lt (by omega)]
       omega
     · rw [show decide (s % 70 > 0) = false from decide_eq_false under, show ∀ a b, pick false a b = b from
-        fun _ _ => by simp [pick], UInt64.toNat_add, is]
-      simp only [UInt64.reduceToNat]
-      rw [Nat.mod_eq_of_lt (by omega)]
+        fun _ _ => by simp [pick], is]
       omega
   -- the array's discriminator and pool, the pool's active bin and the array's index
   refine bind_bounded _ _ _ (q _ _ (by decide) (by decide)) fun _ _ => bind_bounded _ _ _ trivial fun _ _ => ?_
@@ -522,12 +547,13 @@ theorem readDlmm_bounded {n l : Nat} {specs : List (Fin n × AccountSpec (Fin n)
     bind_bounded _ _ _ trivial fun _ _ => ?_
   refine bind_bounded _ _ _ (p _ _ (by decide) (by decide)) fun w _ => ?_
   refine bind_bounded _ _ _ (q _ _ (by decide) (by decide)) fun _ _ => bind_bounded _ _ _ trivial fun _ _ => ?_
-  -- the active bin, its price and the neighbours
-  refine bind_bounded _ _ _ (at0 _) fun _ _ => bind_bounded _ _ _ (at_ _ _ (by decide)) fun _ _ =>
-    bind_bounded _ _ _ trivial fun _ _ => ?_
+  -- the limit orders, the active bin, its price and the neighbours
+  refine bind_bounded _ _ _ (takesOrders_bounded _ size) fun _ _ =>
+    bind_bounded _ _ _ (binSides_bounded _ _ _ long (at0 _)) fun _ _ => bind_bounded _ _ _ trivial fun _ _ => ?_
   refine bind_bounded _ _ _ (at_ _ _ (by decide)) fun _ _ => bind_bounded _ _ _ (at_ _ _ (by decide)) fun _ _ =>
     bind_bounded _ _ _ trivial fun _ _ => ?_
-  exact bind_bounded _ _ _ (up _) fun _ _ => bind_bounded _ _ _ (down _) fun _ _ => trivial
+  exact bind_bounded _ _ _ (binSides_bounded _ _ _ long (up _)) fun _ _ =>
+    bind_bounded _ _ _ (binSides_bounded _ _ _ long (down _)) fun _ _ => trivial
 
 /-- The activation of a DLMM pool is read where `readVenue` read one: at its own size. -/
 theorem checkActive_bounded {n l : Nat} {x : Inputs (Fin n)} (dlmm : Bool) (pool : Fin n) (slot time : UInt64)

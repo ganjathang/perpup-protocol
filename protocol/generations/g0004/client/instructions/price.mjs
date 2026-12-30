@@ -26,6 +26,17 @@ const POOL = {
   [VENUE.meteoraDlmm]: {size: 904, coinVault: 152, pcVault: 184, lpMint: null},
 };
 
+const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+/** The program that owns a venue's pools, and the first eight bytes of one; a Raydium AMM v4 pool has none. */
+const IDENTITY = {
+  [VENUE.raydiumV4]: {owner: '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8'},
+  [VENUE.raydiumCpmm]: {owner: 'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C', discriminator: 'f7ede3f5d7c3de46'},
+  [VENUE.whirlpool]: {owner: WHIRLPOOL_PROGRAM, discriminator: '3f95d10ce1806309'},
+  [VENUE.pumpSwap]: {owner: 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA', discriminator: 'f19a6d0411b16dbc'},
+  [VENUE.meteoraDlmm]: {owner: DLMM_PROGRAM, discriminator: '210b3162b565b10d'},
+};
+const BIN_ARRAY = {size: 10136, discriminator: '5c8e5cdc059446b5'};
+
 /** Where the active bin of a DLMM pool stands: the index of its array of 70 bins and its place in it. */
 export function activeBin(data) {
   const id = data.readInt32LE(76);
@@ -88,13 +99,62 @@ const sources = (priceProgram, pool, hop, opening) => {
   return filled(priceProgram, [...placesOf(pool, opening), ...(hop ? placesOf(hop, opening) : []), shared]).map(readonly);
 };
 
+const starts = (data, discriminator) => !discriminator || data.subarray(0, 8).toString('hex') === discriminator;
+
+/** Throws unless the pool is its venue's and each account that the depth is read from is the one of this pool, as the
+ * program asks: nothing is computed from an account that a look would refuse for what it is. */
+function checkHeld(pool, held) {
+  const {address, venue, owner, data} = pool;
+  const identity = IDENTITY[venue];
+  if (!identity || owner !== identity.owner || !poolAccounts(pool) || !starts(data, identity.discriminator)) {
+    throw new Error(`${address} is no pool of venue ${venue}`);
+  }
+  const wrong = what => { throw new Error(`${what} is not that of the pool ${address}`); };
+  if (venue === VENUE.meteoraDlmm) {
+    const [array] = held;
+    if (array.owner !== DLMM_PROGRAM || array.data.length !== BIN_ARRAY.size
+      || !starts(array.data, BIN_ARRAY.discriminator) || unpack('key', array.data, 24) !== address) {
+      wrong('the bin array');
+    }
+    if (array.data.readBigInt64LE(8) !== activeBin(data).index) {
+      throw new Error('the bin array is not that of the active bin');
+    }
+    return;
+  }
+  if (venue === VENUE.whirlpool) return;
+  for (const [side, vault] of held.entries()) {
+    const long = vault.data.length > 165 && vault.data[165] === 2;
+    if (vault.address !== poolAccounts(pool)[side + 1]
+      || !(vault.owner === TOKEN_PROGRAM || (vault.owner === TOKEN_2022 && venue !== VENUE.raydiumV4))
+      || !(vault.data.length === 165 || long) || vault.data[108] !== 1
+      || unpack('key', vault.data, 0) !== unpack('key', data, MINTS[venue][side])) {
+      wrong(side ? 'the second vault' : 'the first vault');
+    }
+  }
+}
+
+/** What the bin in `place` of the array holds of the first token, or else of the second, for a swap: its liquidity and, in
+ * a pool that takes limit orders, those of that side that are open or filled and still there. */
+function binAmount(pool, array, place, first) {
+  const at = 56 + place * 144;
+  const kind = pool[35];
+  const orders = kind === 2 || (kind === 0 && [264, 408].every(from => pool.subarray(from, from + 32).every(b => !b)));
+  const waiting = orders && (array[at + 140] > 0) === first
+    ? array.readBigUInt64LE(at + 112) + array.readBigUInt64LE(at + 128) : 0n;
+  return array.readBigUInt64LE(at + (first ? 0 : 8)) + waiting;
+}
+
 /**
- * What it costs to move a pool's price now, in raw units of its quote, as the program measures it: what a pool with
- * reserves holds of the quote for itself, what a Whirlpool's active liquidity gives at the current price, never its
- * vaults, and what the active bin of a DLMM pool and its neighbour on the quote's side hold of it. `quoteFirst` says that
- * the quote is the pool's first token. `held` is the data of the accounts that the depth is read from, `depthAccounts`.
+ * The quote that stands at a pool's price now, in raw units, as the program measures it: what a pool with reserves holds
+ * of the quote for itself, what a Whirlpool's active liquidity gives at the current price, never its vaults, and what the
+ * active bin of a DLMM pool and its neighbour on the quote's side hold of it. It is not what it costs to move the price,
+ * and it can be withdrawn. `quoteFirst` says that the quote is the pool's first token. `pool` is `{address, venue, owner,
+ * data}` and `held` the accounts that the depth is read from, `depthAccounts`, each `{address, owner, data}`; an account
+ * that is not this pool's is refused.
  */
-export function quoteDepth({venue, data}, quoteFirst, held) {
+export function quoteDepth(pool, quoteFirst, held) {
+  checkHeld(pool, held);
+  const {venue, data} = pool;
   const word = at => data.readBigUInt64LE(at);
   if (venue === VENUE.whirlpool) {
     const liquidity = word(49) + (word(57) << 64n);
@@ -102,16 +162,15 @@ export function quoteDepth({venue, data}, quoteFirst, held) {
     return quoteFirst ? (liquidity << 64n) / root : (liquidity * root) >> 64n;
   }
   if (venue === VENUE.meteoraDlmm) {
-    const [array] = held;
-    const {index, offset} = activeBin(data);
-    if (array.readBigInt64LE(8) !== index) throw new Error('the bin array is not that of the active bin');
+    const [{data: array}] = held;
+    const {offset} = activeBin(data);
     // the side above holds the first token, the side below the second, and the neighbour only within this array
-    const amountAt = place => array.readBigUInt64LE(56 + place * 144 + (quoteFirst ? 0 : 8));
+    const amountAt = place => binAmount(data, array, place, quoteFirst);
     const next = quoteFirst ? offset + 1 : offset - 1;
     const sum = amountAt(offset) + (next >= 0 && next < 70 ? amountAt(next) : 0n);
     return sum < 1n << 64n ? sum : (1n << 64n) - 1n;
   }
-  const amount = held[quoteFirst ? 0 : 1].readBigUInt64LE(64);
+  const amount = held[quoteFirst ? 0 : 1].data.readBigUInt64LE(64);
   if (venue === VENUE.raydiumV4) return amount - word(quoteFirst ? 192 : 200);
   if (venue === VENUE.raydiumCpmm) {
     const owed = quoteFirst ? [341, 357, 397] : [349, 365, 405];
@@ -148,7 +207,7 @@ function minimumOf(pool, quote, named) {
   const held = pool.venue === VENUE.meteoraDlmm ? pool.bins && [pool.bins] : pool.vaults;
   if (pool.venue !== VENUE.whirlpool && !held) {
     const what = pool.venue === VENUE.meteoraDlmm ? 'the bin array (pool.bins)' : 'the two vaults (pool.vaults)';
-    throw new Error(`give the data of ${what} of ${pool.address}, or name its least depth, 0 for none`);
+    throw new Error(`give ${what} of ${pool.address}, or name its least depth, 0 for none`);
   }
   const [first, second] = MINTS[pool.venue].map(at => unpack('key', pool.data, at));
   if (first !== quote && second !== quote) throw new Error(`${pool.address} is no pool against ${quote}`);
@@ -160,9 +219,9 @@ function minimumOf(pool, quote, named) {
 /**
  * `depth` and `hopDepth` are the least quote depth of the pool and of the hop pool, each the exponent of a power of two
  * in that pool's raw quote units, 0 for none: see `quoteDepth` and `proposedDepth`. Below it the price account takes no
- * look. Fixed for good. Left out, each is proposed from the pool as it stands (a pool with reserves then needs `vaults`,
- * the data of its two vaults, and a DLMM pool `bins`, that of its bin array, from the same read as `data`); 0 is taken
- * only when the opener names it.
+ * look. Fixed for good. Left out, each is proposed from the pool as it stands (the pool then needs its `owner`, a pool
+ * with reserves `vaults`, its two vaults, and a DLMM pool `bins`, its bin array, each `{address, owner, data}` from the
+ * same read as `data`); 0 is taken only when the opener names it.
  *
  * `Init` of one pool against USDC, or with `hop` (wSOL / USDC) `InitHop`. `price` is a new account of 304 bytes owned
  * by the program, and signs. `sampling` is fixed for good.

@@ -175,3 +175,53 @@ fn a_dlmm_pool_is_taken_once_it_is_open() {
         w.init(&p, 3, WORKING).unwrap();
     }
 }
+
+#[test]
+fn limit_orders_count_on_their_own_side_in_a_pool_that_takes_them() {
+    const PRICE: u128 = 1 << 64;
+    let mut w = World::new();
+    let p = w.dlmm("trump");
+    let id = active(&w, &p);
+    stand(&mut w, &p, id - 1, 0, 0, PRICE);
+    stand(&mut w, &p, id, 0, 0, PRICE);
+    // nothing in either bin but what is written here
+    let order = |w: &mut World, bin: i32, open: u64, done: u64, side: u8| {
+        w.change(p.lp_mint, |a| {
+            set(&mut a.data, place(bin) + 112, open);
+            set(&mut a.data, place(bin) + 128, done);
+            a.data[place(bin) + 140] = side;
+        });
+    };
+    let kind = |w: &mut World, kind: u8, reward: u8| {
+        w.change(p.pool, |a| {
+            a.data[35] = kind;
+            a.data[264..296].fill(0);
+            a.data[408..440].fill(0);
+            a.data[439] = reward;
+        });
+    };
+    order(&mut w, id, 0, 0, 0);
+    order(&mut w, id - 1, 0, 0, 0);
+    kind(&mut w, 2, 1);
+    assert!(w.init(&p, 3, WORKING).is_err(), "an empty bin");
+
+    // bids hold the quote: the open amount and the remainder, in the active bin and in the one below
+    order(&mut w, id, 1 << 29, 1 << 29, 0);
+    order(&mut w, id - 1, 1 << 29, 1 << 29, 0);
+    for (function, reward) in [(2, 1), (0, 0)] {
+        kind(&mut w, function, reward);
+        w.init_deep(&p, None, 3, (31, 0)).unwrap();
+        assert!(w.init_deep(&p, None, 3, (32, 0)).is_err());
+    }
+    for (function, reward) in [(0, 1), (1, 0), (3, 0)] {
+        kind(&mut w, function, reward);
+        assert!(w.init(&p, 3, WORKING).is_err(), "{function} {reward}");
+    }
+
+    // asks hold the base: the bin gives a price, and no quote
+    kind(&mut w, 2, 0);
+    order(&mut w, id, 1 << 29, 0, 1);
+    order(&mut w, id - 1, 0, 0, 0);
+    w.init(&p, 3, WORKING).unwrap();
+    assert!(w.init_deep(&p, None, 3, (1, 0)).is_err());
+}

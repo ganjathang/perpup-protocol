@@ -133,6 +133,12 @@ namespace Dlmm
   abbrev mintX     : UInt64 := 88
   abbrev mintY     : UInt64 := 120
   abbrev activationPoint : UInt64 := 816
+  /-- `parameters.function_type`: 0 undetermined, 1 liquidity mining, 2 limit orders. -/
+  abbrev functionType : UInt64 := 35
+  abbrev limitOrders  : UInt8 := 2
+  /-- The mints of the two rewards. -/
+  abbrev reward0   : UInt64 := 264
+  abbrev reward1   : UInt64 := 408
   abbrev arraySize : UInt64 := 10136
   /-- `account:BinArray`. -/
   abbrev arrayDiscriminator : UInt64 := 0xb5469405dc5c8e5c
@@ -145,6 +151,11 @@ namespace Dlmm
   abbrev amountY   : UInt64 := 8
   abbrev priceLow  : UInt64 := 16
   abbrev priceHigh : UInt64 := 24
+  /-- The limit orders of a bin: what is open, what is filled or partly filled and still there, and their side, 0 for
+  bids, which hold token Y. -/
+  abbrev openOrder : UInt64 := 112
+  abbrev processed : UInt64 := 128
+  abbrev askSide   : UInt64 := 140
   /-- `active_id + 2^31 + shift` is `active_id` above the multiple `below` of 70: a division of it gives the floor. -/
   abbrev shift     : UInt64 := 12
   abbrev below     : UInt64 := 30678338

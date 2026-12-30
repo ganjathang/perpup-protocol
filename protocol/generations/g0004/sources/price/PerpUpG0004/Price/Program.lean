@@ -65,9 +65,9 @@ variable {n l : Nat}
 /-- What every venue gives of a pool. The price is the ratio `pc / coin`: of a pool with reserves these are the reserves
 net of what the pool holds for others, of a pool with concentrated liquidity two words with that ratio and no amounts
 (`Concentrated.lean`). `coinHeld` and `pcHeld` are what stands in the pool's vaults net of the same, so that a reserve
-figure means the same on every exchange. `coinDepth` and `pcDepth` say what it costs to move the price now, in each
-side's raw units: the held reserves of a pool with reserves, and what the active liquidity gives at the current price of a
-concentrated one, never its vaults. The burned share is what the LP count exceeds the LP mint's supply by. -/
+figure means the same on every exchange. `coinDepth` and `pcDepth` say what stands at the price now, in each
+side's raw units: the held reserves of a pool with reserves, what the active liquidity gives at the current price of a
+concentrated one, never its vaults, and what the bins at a DLMM pool's price hold. The burned share is what the LP count exceeds the LP mint's supply by. -/
 structure PoolSeen where
   (coin pc lpCount supply coinHeld pcHeld coinDepth pcDepth : UInt64)
 
@@ -251,10 +251,29 @@ so no later look reads it. -/
 /-- An amount and that of the neighbour, at most a word. -/
 @[inline] def addUp (a b : UInt64) : UInt64 := pick (a + b < a) 0xFFFFFFFFFFFFFFFF (a + b)
 
+/-- Whether a DLMM pool takes limit orders, as Meteora's SDK decides it: by its function type, or, where that is
+undetermined, by whether it names no reward. -/
+@[inline] def takesOrders (pool : Fin n) : Query (Fin n) l Bool := do
+  let kind ← Query.byte pool Dlmm.functionType
+  let first ← pubkeyFieldEqConst pool Dlmm.reward0 ⟨0, 0, 0, 0⟩
+  let second ← pubkeyFieldEqConst pool Dlmm.reward1 ⟨0, 0, 0, 0⟩
+  return either (kind == Dlmm.limitOrders) (both (kind == 0) (both first second))
+
+/-- What the bin at `at_` holds of each token for a swap: its liquidity and, on the side of its limit orders in a pool
+that takes them, what is open and what is filled and still there. -/
+@[inline] def binSides (binArray : Fin n) (at_ : UInt64) (orders : Bool) : Query (Fin n) l (UInt64 × UInt64) := do
+  let x ← Query.word binArray at_
+  let y ← Query.word binArray (at_ + Dlmm.amountY)
+  let resting ← Query.word binArray (at_ + Dlmm.openOrder)
+  let done ← Query.word binArray (at_ + Dlmm.processed)
+  let side ← Query.byte binArray (at_ + Dlmm.askSide)
+  let waiting := addUp resting done
+  return (addUp x (pick (both orders (side > 0)) waiting 0), addUp y (pick (both orders (side == 0)) waiting 0))
+
 /-- A Meteora DLMM pool and the bin array of its active bin, which stands in the fourth place. The price is the one that
 the active bin stores; a bin that holds nothing gives none. The depth of a side is what the active bin and its neighbour
-on that side hold of it, the neighbour only where the same array holds it: it is a lower bound, as further bins and limit
-orders are not counted. There are no reserve figures, the bins around a price being no reserve, and no LP tokens. -/
+on that side hold of it, limit orders included, the neighbour only where the same array holds it: further bins are not
+counted. There are no reserve figures, the bins around a price being no reserve, and no LP tokens. -/
 @[inline] def readDlmm (pool binArray : Fin n) : Query (Fin n) l PoolSeen := do
   Query.check (← keyEqConst (.owner pool) Ids.METEORA_DLMM) errPool
   Query.check ((← Query.size pool) == Dlmm.size) errPool
@@ -269,18 +288,19 @@ orders are not counted. There are no reserve figures, the bins around a price be
   Query.check ((← Query.word binArray Dlmm.arrayIndex) == shifted / Dlmm.perArray - Dlmm.below) errPool
   let off := shifted % Dlmm.perArray
   let here := Dlmm.bins + off * Dlmm.binSize
-  let x ← Query.word binArray here
-  let y ← Query.word binArray (here + Dlmm.amountY)
-  Query.check (x ||| y != 0) errEmpty
+  let orders ← takesOrders pool
+  let at_ ← binSides binArray here orders
+  Query.check (at_.1 ||| at_.2 != 0) errEmpty
   let low ← Query.word binArray (here + Dlmm.priceLow)
   let high ← Query.word binArray (here + Dlmm.priceHigh)
   let price ← (Concentrated.ratioOfBin high low).query
   -- at the end of the array there is no neighbour to read: the active bin is read again and counts once
   let above : Bool := off < Dlmm.perArray - 1
   let under : Bool := off > 0
-  let nextX ← Query.word binArray (pick above (here + Dlmm.binSize) here)
-  let nextY ← Query.word binArray (pick under (here - Dlmm.binSize) here + Dlmm.amountY)
-  return ⟨price.first, price.second, 0, 0, 0, 0, addUp x (pick above nextX 0), addUp y (pick under nextY 0)⟩
+  let next ← binSides binArray (pick above (here + Dlmm.binSize) here) orders
+  let previous ← binSides binArray (pick under (here - Dlmm.binSize) here) orders
+  return ⟨price.first, price.second, 0, 0, 0, 0, addUp at_.1 (pick above next.1 0),
+    addUp at_.2 (pick under previous.2 0)⟩
 
 /-- A DLMM pool opens for swaps at a slot or a time that it names. `Init` asks that it is past; it does not come back. -/
 @[inline] def checkActive (dlmm : Bool) (pool : Fin n) (slot time : UInt64) : Query (Fin n) l Unit :=

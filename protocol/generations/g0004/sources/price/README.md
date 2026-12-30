@@ -96,19 +96,23 @@ pool's quote (USDC; wSOL for the first pool of a hop), 0 for none. The two are k
 account. **A look at a pool with less quote than that is refused (error 1016), and `Init` with it: a pool below its
 minimum gives no price until depth returns, so a market can end if it stays away.**
 
-Depth is what it costs to move the price now:
+**The figure is the quote found at the pool's price at that moment, on every exchange.** It is not the cost of moving the
+price, and it is no promise that the money stays: providers can withdraw it.
 
 | Venue | Measured as |
 | --- | --- |
 | Raydium AMM v4, CPMM, PumpSwap | the quote that the pool holds for itself: the vault less what is owed out of it. A virtual quote amount does not count |
-| Meteora DLMM | what the active bin and its neighbour on the quote's side hold of the quote: the bin above for the first token, below for the second. A neighbour in another bin array is not counted, so at the end of an array the figure is that of the active bin. A lower bound: further bins and limit orders are not counted, and it covers only two bin steps of price, so it is small beside the reserves of other venues |
-| Orca Whirlpool | what the active liquidity gives at the current price, `liquidity x root` or `liquidity / root` (the virtual quote), compared with the minimum exactly, neither rounded mantissas nor a division. Never the vaults, which hold positions that are not active and uncollected fees. It is what the price would move through if that liquidity reached on: a position one tick spacing wide holds a small part of it |
+| Meteora DLMM | what the active bin and its neighbour on the quote's side hold of the quote for a swap, limit orders included: the bin above for the first token, below for the second. Further bins are not counted, so it is small beside the reserves of other venues |
+| Orca Whirlpool | what the active liquidity gives at the current price, `liquidity x root` or `liquidity / root` (the virtual quote), compared with the minimum exactly, neither rounded mantissas nor a division. Never the vaults, which hold positions that are not active and uncollected fees. A position one tick spacing wide holds a small part of it |
 
 The client proposes a quarter of today's depth, rounded down to a power of two (`quoteDepth`, `proposedDepth`), for
 every minimum that the opener leaves out; 0 is taken only when the opener names it, so where no positive minimum can be
 proposed it stops and asks. `status` and a refused `price` show
 each pool's depth now beside its minimum (`depthsOf`). The minimum says nothing about who owns the liquidity or how long it
 stays.
+
+At the edge of a DLMM bin array the neighbour stands in another array and only the active bin counts. A look can then be
+refused for a minimum that the two bins would pass, and it waits there until the price leaves that bin.
 
 ## What a consumer gets
 
@@ -219,7 +223,11 @@ From the public IDL (`MeteoraAg/dlmm-sdk`, `idls/dlmm.json`) and Mainnet account
   kind, its pool and that index; its address is not derived.
 - The price is the one that the active bin stores, which on the recorded pools is `(1 + bin step / 10,000)^active_id`.
   It is not computed here.
-- **Refused:** a disabled pool; an active bin that holds neither token; a stored price of 0 or 1.
+- **Refused:** a disabled pool; an active bin that holds neither token for a swap; a stored price of 0 or 1.
+- What a bin holds for a swap is counted as the SDK counts it: `amount_x` or `amount_y`, and on the side of its limit
+  orders (the byte at 140, 0 for bids, which hold Y) the open amount (112) and the processed remainder (128). A pool
+  takes limit orders if its `function_type` (35) is 2, or if it is 0 and neither reward names a mint (264, 408);
+  otherwise the same bytes of a bin mean something else and are not counted.
 - **When the price moves into another array, a look built before is refused.** It is built again from the pool as it
   stands (`binArrayAddress`).
 - A pool can name a slot or a time from which swaps are open (816, the kind at 86). `Init` refuses before it; it does
