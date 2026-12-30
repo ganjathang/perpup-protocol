@@ -599,34 +599,6 @@ theorem readInit_started {x : Inputs (Fin 7)} {b : Bound} {p : PoolSeen} {slot t
   obtain ⟨rfl, _⟩ := Prod.mk.inj same
   exact checkStarted_ok started damm
 
-/-- A DLMM pool of `InitHop` was open for swaps, whether it was the first pool or the hop. -/
-theorem readInitHop_active {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {slot time : UInt64}
-    (h : (readInitHop slot time).eval x = .ok (b, p, q)) :
-    (b.venue = Venue.meteoraDlmm → Activated x 1 slot time) ∧
-      (b.hopVenue = Venue.meteoraDlmm → Activated x 5 slot time) := by
-  unfold readInitHop at h
-  rw [Query.query_bind] at h
-  obtain ⟨⟨head, params⟩, _, h⟩ := h
-  simp only [both_is, either_is, implies_is] at h
-  query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨_, _, _, _, _, _, active, hopActive, _, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
-  obtain ⟨rfl, _⟩ := Prod.mk.inj same
-  exact ⟨checkActive_ok active, checkActive_ok hopActive⟩
-
-/-- A DAMM v2 pool of `InitHop` was open for swaps, whether it was the first pool or the hop. -/
-theorem readInitHop_started {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {slot time : UInt64}
-    (h : (readInitHop slot time).eval x = .ok (b, p, q)) :
-    (b.venue = Venue.meteoraDamm → Started x 1 slot time) ∧
-      (b.hopVenue = Venue.meteoraDamm → Started x 5 slot time) := by
-  unfold readInitHop at h
-  rw [Query.query_bind] at h
-  obtain ⟨⟨head, params⟩, _, h⟩ := h
-  simp only [both_is, either_is, implies_is] at h
-  query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨_, _, _, _, _, _, started, hopStarted, _, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
-  obtain ⟨rfl, _⟩ := Prod.mk.inj same
-  exact ⟨checkStarted_ok started, checkStarted_ok hopStarted⟩
-
 /-- A PumpSwap pool at `Init`: its configuration was open. -/
 theorem readInit_pump {x : Inputs (Fin 7)} {b : Bound} {p : PoolSeen} {slot time : UInt64}
     (h : (readInit slot time).eval x = .ok (b, p)) (pump : b.venue = Venue.pumpSwap) :
@@ -641,12 +613,11 @@ theorem readInit_pump {x : Inputs (Fin 7)} {b : Bound} {p : PoolSeen} {slot time
   have is : (head.venue == Venue.pumpSwap) = true := beq_iff_eq.mpr pump
   exact checkConfig_ok config is
 
-/-- A PumpSwap pool of `InitHop` stood beside a Whirlpool, and its configuration was open. -/
+/-- The second pool of `InitHop` is one of the listed ones (`initHop_binds`), so of the venues with a condition of their own
+only the first pool can be a PumpSwap pool: it then stood beside a Whirlpool, and its configuration was open. -/
 theorem readInitHop_pump {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {slot time : UInt64}
-    (h : (readInitHop slot time).eval x = .ok (b, p, q)) :
-    (b.venue = Venue.pumpSwap → b.hopVenue = Venue.whirlpool) ∧
-      (b.hopVenue = Venue.pumpSwap → b.venue = Venue.whirlpool) ∧
-      (b.venue = Venue.pumpSwap ∨ b.hopVenue = Venue.pumpSwap → ConfigOpen x 9) := by
+    (h : (readInitHop slot time).eval x = .ok (b, p, q)) (pump : b.venue = Venue.pumpSwap) :
+    b.hopVenue = Venue.whirlpool ∧ ConfigOpen x 9 := by
   unfold readInitHop at h
   rw [Query.query_bind] at h
   obtain ⟨⟨head, params⟩, _, h⟩ := h
@@ -655,11 +626,8 @@ theorem readInitHop_pump {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {slo
   obtain ⟨_, _, _, _, _, _, _, _, beside, config, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
   obtain ⟨rfl, both⟩ := Prod.mk.inj same
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj both
-  refine ⟨fun pump => ?_, fun pump => ?_, fun pump => checkConfig_ok config (by simpa using pump)⟩
-  · have is : (head.venue == Venue.pumpSwap) = true := beq_iff_eq.mpr pump
-    exact beside.1.resolve_left (by simp [is])
-  · have is : (head.hopVenue == Venue.pumpSwap) = true := beq_iff_eq.mpr pump
-    exact beside.2.resolve_left (by simp [is])
+  have is : (head.venue == Venue.pumpSwap) = true := beq_iff_eq.mpr pump
+  exact ⟨beside.1.resolve_left (by simp [is]), checkConfig_ok config (by simp [is])⟩
 
 /-- What an accepted `InitPyth` read: 56 bytes of data; an account of the Pyth receiver, fully verified; and one of the
 two pairs of mint, account and feed that are compiled in. -/

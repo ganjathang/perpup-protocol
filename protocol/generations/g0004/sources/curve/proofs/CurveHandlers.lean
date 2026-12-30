@@ -1267,14 +1267,16 @@ theorem time_ok {now : UInt64} {s t : SvmState} (h : currentTime s = .ok now t) 
 
 /-- **Reopening moves no money.** `reopen` calls nobody. It succeeds only for a frozen curve whose waiting time has
     passed by the runtime's clock, opens it, and changes no byte of any account beyond the phase, the mark that it was
-    reopened and the time of the freeze. -/
+    reopened and the time of the freeze: every byte of the record from 240 on, the price account that it names among
+    them, stays. -/
 theorem reopen_runs {arr program : UInt64} {s : SvmState} (inp : Input s arr 1) (room : 512 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) :
     let c := s.readU64 (arr + 8 * 0) + 88
     Runs [] (fun t => s.readU8 (c + Crv.phase) = phaseFrozen ∧
         (s.readU64 (c + Crv.frozenAt) ^^^ signBit) ≤ (s.unixTimestamp ^^^ signBit) ∧
         REOPEN_DELAY_SECONDS ≤ (s.unixTimestamp ^^^ signBit) - (s.readU64 (c + Crv.frozenAt) ^^^ signBit) ∧
-        t.readU8 (c + Crv.phase) = phaseOpen ∧ t.readU64 (c + Crv.reserve) = s.readU64 (c + Crv.reserve))
+        t.readU8 (c + Crv.phase) = phaseOpen ∧ t.readU64 (c + Crv.reserve) = s.readU64 (c + Crv.reserve) ∧
+        ∀ o : UInt64, 240 ≤ o.toNat → o.toNat < 688 → t.readU8 (c + o) = s.readU8 (c + o))
       (reopen arr program) s := by
   intro c
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -1319,7 +1321,18 @@ theorem reopen_runs {arr program : UInt64} {s : SvmState} (inp : Input s arr 1) 
     have a0 := inp.acc 0 (by decide)
     exact (CurveRecord.other_word a0 (by decide) (by decide) (by decide)).trans ((CurveRecord.byte_word a0 (by decide) (by decide) (by decide)).trans
       ((CurveRecord.byte_word a0 (by decide) (by decide) (by decide)).trans e))
-  refine ⟨was, ordered, waited, ?_, same _ (both.word nc (by decide))⟩
+  refine ⟨was, ordered, waited, ?_, same _ (both.word nc (by decide)), fun o low high => ?_⟩
+  case refine_2 =>
+    have co : (c + o).toNat = c.toNat + o.toNat := plus (by omega)
+    have p8 : Crv.phase.toNat = 8 := rfl
+    have p10 : Crv.reopened.toNat = 10 := rfl
+    have p232 : Crv.frozenAt.toNat = 232 := rfl
+    have c8' : (c + Crv.phase).toNat = c.toNat + 8 := by rw [plus (by omega), p8]
+    have c10' : (c + Crv.reopened).toNat = c.toNat + 10 := by rw [plus (by omega), p10]
+    have c232' : (c + Crv.frozenAt).toNat = c.toNat + 232 := by rw [plus (by omega), p232]
+    refine ((wrote64 _ (by rw [c232']; omega)).mem _ (by rw [co, c232']; omega)).trans
+      (((wrote8 _).mem _ (by rw [co, c10']; omega)).trans (((wrote8 _).mem _ (by rw [co, c8']; omega)).trans ?_))
+    exact both.byte nc (by omega)
   have at' (o : UInt64) (l : o.toNat ≤ 240) : (c + o).toNat = c.toNat + o.toNat := plus (by omega)
   have c8 : (c + Crv.phase).toNat = c.toNat + 8 := at' 8 (by decide)
   have c10 : (c + Crv.reopened).toNat = c.toNat + 10 := at' 10 (by decide)

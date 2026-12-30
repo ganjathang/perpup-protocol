@@ -145,6 +145,30 @@ theorem stored_phase {n : Nat} {i : UInt64} (p : Laid x s arr n) (few : n ≤ x.
   unfold phaseOf
   rw [ite_eq_right (by omega), (p.shows i (by omega)).byte (by rw [len]; decide)]
 
+/-- **Reopening keeps the price account that the record names.** `Reopen` (opcode 5) reads no price account. After every
+    accepted one, from the loader's state, every byte of the record from 240 on is as the instruction found it, the 32
+    bytes of the price account at 656 among them: the market that the reopened curve can still start reads the account
+    that `opened_on_source` speaks of. -/
+theorem reopen_keeps (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t) (op : byteArrayRead x.data 0 = 5) :
+    ∀ o : UInt64, 240 ≤ o.toNat → o.toNat < 688 →
+      t.readU8 (x.slot 0 + 88 + o) = byteArrayRead (x.account 0).data o.toNat := by
+  cases Loader.Curve.accepted_ready b h with
+  | @reopening s arr o run p =>
+    intro off low high
+    have room := p.room
+    obtain ⟨-, -, -, -, -, kept⟩ := (CurveHandlers.reopen_runs (program := x.programAt) p.input (by omega) p.top).2 () t run
+    have few : 1 ≤ x.metas.length := by have := o.accounts; omega
+    have len := (in_use (i := 0) p few (by decide) (reopen_record run)).size
+    have big : curveSize.toNat = 688 := by decide
+    have zero : (0 : UInt64).toNat = 0 := rfl
+    have shown := (p.shows 0 (by omega)).bytes off.toNat (by omega)
+    rw [UInt64.ofNat_toNat] at shown
+    rw [← p.first (by decide), kept off low high]
+    exact shown
+  | opening o | buying o | selling o | sweeping o | resetting o | handing o | finalizing o =>
+    rw [o.op] at op
+    exact absurd op (by decide)
+
 /-- **Every accepted instruction of the Curve is one of the turns**, from the loader's state. -/
 theorem accepted_turn (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t) :
     Turn (byteArrayRead x.data 0) (phaseOf (curveOf x).data) (phaseLeft x t) := by

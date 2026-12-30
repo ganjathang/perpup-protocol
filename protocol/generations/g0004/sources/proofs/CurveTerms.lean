@@ -1346,7 +1346,8 @@ open PerpUpG0004.Loader in
     (opcode 0) the account at position 13, as the instruction found it, is one of the price program, of its length, at the
     address that the data name from byte 72 on, which is the price account that the record keeps (`opened_with_signed`); it
     prices the coin of the curve; and `recordDiff` accepts its bytes: the layout, the version and the compiled parameters of
-    a record that the price program has finished. -/
+    a finished record. The statement is about those bytes. That the sources behind them stay is `names_stay` of the price
+    program, for a live account of a history that the price program of the same deployment reached. -/
 theorem opened_on_source {x : Instr} {t : SvmState} (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 0) :
     x.key 13 = byteArrayReadPubkey x.data 72 ∧

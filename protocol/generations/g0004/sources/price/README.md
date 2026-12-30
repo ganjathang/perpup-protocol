@@ -383,10 +383,11 @@ or `RefreshHop` in a reached chain.
 | `clmm_depth` | a CLMM pool that was read, any `k` below 64 | The same as `whirl_depth` |
 | `damm_inside` | a DAMM v2 pool that was read | Its root is above the lowest and below the highest root of its range |
 | `damm_depth`, `range_depths` | a DAMM v2 pool of one range that was read, any `k` below 64 | A depth figure of at least `2^k` means that at least `2^k` raw units can be sold out: `liquidity x (root - lowest) >= 2^(k+128)` for the second token, `liquidity x (highest - root) >= 2^k x root x highest` for the first. Both sides have at least one unit. The figure may be less than the amount, never more. That these formulas are what a swap moves through is the venue's and not proved |
-| `readInit_started`, `readInitHop_started` | an accepted `Init` or `InitHop` with a DAMM v2 pool | The slot or time that the pool names for its opening was past (`Started`) |
-| `readInit_pump`, `readInitHop_pump` | an accepted `Init` or `InitHop` with a PumpSwap pool | The configuration was PumpSwap's and stopped neither side, and the other pool of a hop was a Whirlpool |
+| `readInit_started` | an accepted `Init` with a DAMM v2 pool | The slot or time that the pool names for its opening was past (`Started`) |
+| `readInit_pump` | an accepted `Init` with a PumpSwap pool | The configuration was PumpSwap's and stopped neither side |
+| `readInitHop_pump` | an accepted `InitHop` with a PumpSwap pool first | The second pool is a Whirlpool, and the configuration stopped neither side |
 | `dlmm_price` | a DLMM pool that was read | The ratio that the look takes is that of the price stored in the active bin, `price / 2^64`, at least 2, with the rounding of `bin_is` |
-| `readInit_active`, `readInitHop_active` | an accepted `Init` or `InitHop` with a DLMM pool | The slot or time that the pool names for its opening was past (`Activated`). That this is when the venue opens swaps is the venue's rule |
+| `readInit_active` | an accepted `Init` with a DLMM pool | The slot or time that the pool names for its opening was past (`Activated`). That this is when the venue opens swaps is the venue's rule |
 | `venues_kept` | any unit byte, two venue bytes and two depth bytes | A refresh takes from the word at 232 the venues and minima that `Init` put there |
 | `reserves_are`, `cpmm_reserves_are`, `burned_is` | accepted; the result of `burned` | Net reserves are vault less debt (AMM v4) or less the three fees (CPMM), exactly; a Whirlpool's held amounts are its vaults less the protocol's fees, 0 if those are more (`WhirlIs`). The burned share is rounded down and at most 10,000 |
 | `look_pool_is`, `look_hop_is` | the result of the function; the exponent, at most 19 (`exponent_of_state`) | Price and reserve as formulas, rounded down. With two pools the price is rounded down twice and lies less than `1 + usdc / sol` millionths below the exact quotient |

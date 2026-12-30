@@ -158,7 +158,7 @@ theorem reopen_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_
   | @reopening s arr o run p =>
     have room := p.room
     obtain ⟨a, -, -, c, d⟩ := (CurveHandlers.reopen_runs (program := x.programAt) p.input (by omega) p.top).2 () t run
-    exact ⟨s, arr, p, run, a, c, d⟩
+    exact ⟨s, arr, p, run, a, c, d.1⟩
   | opening o | buying o | selling o | sweeping o | resetting o | handing o | finalizing o => exact (o.other op (by decide)).elim
 
 /-- **An accepted sweep, from the loader's state.** The run was the one of `sweep`. If the curve had not graduated, the account paid
