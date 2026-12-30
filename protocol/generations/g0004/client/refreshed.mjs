@@ -7,7 +7,7 @@ import {lineOf} from './lines.mjs';
 import {TOO_LARGE, fits} from './packet.mjs';
 import {priceSteps} from './price-steps.mjs';
 import {present} from './reads.mjs';
-import {LATER} from './requests.mjs';
+import {MARK_BEHIND} from './requests.mjs';
 
 /** Core's refusal of a portfolio that cannot bear its loss. Every other refusal says nothing about the portfolio. */
 export const CORE_INSOLVENT = 107;
@@ -111,7 +111,7 @@ export async function withPrices(site, node, wallet, steps, rest, old) {
   if (code === null) return [...prefix, ...rest];
   if (code === TOO_LARGE) throw refusal('the transaction does not fit in 1232 bytes');
   throw refusal(old ?? `the node refuses this now (${code}), with and without a new price`
-    + (LATER.includes(code) ? ': the market has not taken the newest price of its source yet: send `price` first, then this again' : ''));
+    + (code === MARK_BEHIND ? ': the market has not taken the newest price of its source yet: send `price` first, then this again' : ''));
 }
 
 /** The step of the price's own source, the look or the copy of a publication, without the record and the crank. */

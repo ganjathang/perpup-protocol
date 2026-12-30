@@ -292,14 +292,14 @@ fn an_execution_behind_a_moved_price_brings_that_price_alone_first() {
     world.pass(between_looks());
     let cranked = [world.ix_record(&p), world.ix_bring(&p)];
     world.must(&cranked, &[]);
-    let execute = || serde_json::json!({ "nonce": 1 });
-    let args = world.brings_prices(coin, "alice", "execute", execute());
-    assert_eq!(args["pricesSent"], true, "the price goes before the execution");
+    let args = serde_json::json!({ "nonce": 1 });
+    assert!(world.brings_prices(coin, "alice", "execute", &args) > 0, "the price goes before the execution");
     let ixs = world.command(coin, "alice", "execute", args);
     let at = |program: Address, data: u8| ixs.iter().position(|ix| ix.program_id == program && ix.data[0] == data);
     let (look, execution) = (at(feed(), 2), at(wrapper(), 21));
     assert!(look.is_some() && look < execution, "the look and the execution in one transaction");
+    assert!(at(adapter_program(), 2).is_none() && at(wrapper(), 25).is_none(), "and no step of the price that a refusal would roll back");
     let out = world.sends("alice", &ixs);
-    measured_real("execution with a look, the record and the crank", &out);
+    measured_real("execution with a look", &out);
     assert_eq!(world.u(rp.price, 224) >> 16, world.now().0, "the look of the execution");
 }

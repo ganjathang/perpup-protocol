@@ -77,7 +77,7 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   const assert = (mask, values) => line.assert(pool, portfolio, mask, values);
   const without = (closed, worst) => [assert(AROUND_TRADE.before, before), ...trades(closed, worst),
     assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})];
-  const tryAt = worst => behindPrices(site, node, wallet, seen.steps, [...check, ...fresh, ...trades(new Set(), worst)], [portfolio],
+  const tryAt = worst => behindPrices(site, node, wallet, seen.steps, [...check, ...fresh, ...trades(new Set(), worst)], [portfolio, market],
     [...check, ...fresh, ...without(new Set(), worst)]);
   const tried = await tryAt(limit);
   const steps = [...tried.prefix, ...check];
@@ -95,8 +95,8 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
     }
     throw forNow(old ?? line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`, parts.length > 1 ? {takes: parts[0]} : undefined);
   }
-  const simulated = need(tried.accounts[0], 'the simulated trade shows no portfolio');
-  const after = line.holding(portfolioAfter(site, {owner: site.core, data: simulated}), state, market, site.dex);
+  const [mineThen, stateThen] = [0, 1].map(i => ({owner: site.core, data: need(tried.accounts[i], 'the simulated trade does not show what it leaves')}));
+  const after = line.holding(portfolioAfter(site, mineThen), line.readMarket(stateThen, site.core), market, site.dex);
   if (after.side !== expected.side || after.quantity !== expected.quantity) {
     const takes = before.effective - after.effective;
     // Never more than was asked for.

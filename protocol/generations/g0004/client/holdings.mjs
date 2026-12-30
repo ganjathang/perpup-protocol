@@ -10,16 +10,16 @@ import {isCurrent, listedMarkets, otherReleaseRow, sidesOf} from './markets.mjs'
 import {resolvedRedemption} from './pool-values.mjs';
 import {contractsOf} from './portfolio-assert.mjs';
 import {rentTerms} from './rent.mjs';
-import {recordsOf} from './pool-commands.mjs';
+import {executionPlan, recordsOf} from './pool-commands.mjs';
 import {depositPreview, poolView, redemptionPreview} from './pool-snapshot.mjs';
-import {CORE_INSOLVENT, behindPrices, liquidates, portfolioAfter, portfolioFrom, portfolioOf, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
+import {CORE_INSOLVENT, liquidates, portfolioAfter, portfolioFrom, portfolioOf, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {again, present, readable} from './reads.mjs';
 import {OWN_EXECUTION, answer, executionReturnReason, requestRows, waits} from './requests.mjs';
 import * as lp from './instructions/lp.mjs';
 import {REQUEST_KIND} from './pool-accounts.mjs';
 import {releasedHoldings} from './released.mjs';
 import {releasedRows} from './released-portfolio.mjs';
-import {checkDex, heldBack, readSite, tokenAccountOf, tokenAccounts, walletTokens} from './site.mjs';
+import {checkDex, heldBack, readCurveMoney, readSite, tokenAccountOf, tokenAccounts, walletTokens} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
 /** How long a full curve stays frozen before anyone can reopen it. */
@@ -127,7 +127,9 @@ async function inCore(site, node, wallet, clock) {
     const {address} = account;
     if (readable(readPortfolio(account, site.core), 'a portfolio').dex !== site.dex) continue;
     const portfolio = await portfolioFrom(site, node, address, account);
-    const now = await refreshed(site, node, wallet, [portfolio], [address]);
+    // A position is worth what its market says in the same state. A resolved market does not change any more.
+    const moving = portfolio.legs.filter(leg => leg.side !== 0 && leg.state !== 'resolved').map(leg => leg.market);
+    const now = await refreshed(site, node, wallet, [portfolio], [address, ...moving]);
     const liquidatable = now.code === CORE_INSOLVENT && await liquidates(site, node, wallet, portfolio);
     // Without a refresh the stored capital is not what a command would find, so no figure is told.
     const fresh = now.code === null ? portfolioAfter(site, now.accounts[0]) : null;
@@ -140,10 +142,12 @@ async function inCore(site, node, wallet, clock) {
           waits('the initial margin of the open positions needs it: close them first', 'closed positions', 107))), portfolio: address});
     }
     // The legs as the refresh leaves them: a gain that it pays takes its leg with it.
-    const legs = fresh?.legs ?? portfolio.legs;
-    const markets = await node.load(legs.map(leg => leg.market));
-    for (const [i, leg] of legs.entries()) {
-      const market = readMarket(present(markets[i], `the market ${leg.market}`), site.core);
+    const {legs} = fresh ?? readable(readPortfolio(now.accounts[0], site.core), 'a portfolio');
+    const known = new Map(moving.map((key, i) => [key, now.accounts[i + 1]]));
+    const others = legs.map(leg => leg.market).filter(key => !known.has(key));
+    for (const [i, account] of (others.length ? await node.load(others) : []).entries()) known.set(others[i], account);
+    for (const leg of legs) {
+      const market = readMarket(present(known.get(leg.market), `the market ${leg.market}`), site.core);
       found.push(leg.side === 0 && leg.posPnl > 0n && market.state === 'active' && !overdue(market, clock)
         ? await unpaidGain(site, node, wallet, address, leg)
         : position(address, leg, market, clock, now.code, liquidatable));
@@ -212,9 +216,9 @@ async function readHoldings(site, node, wallet, shared = {}) {
       liquidity = values ? {freeUsdcBaseUnits: values.available, reservedUsdcBaseUnits: values.reserve, poolEquityUsdcBaseUnits: values.equity,
         positionValueUsdcBaseUnits: values.value, markPrice: pricedAt.markPrice} : {unavailable: reason};
     }
+    const now = shares.length && !pool ? await readCurveMoney(site, node) : null;
     for (const {address, amount, account} of shares) {
-      const [mint] = pool ? [null] : await node.load([curve.shareMint]);
-      let row = pool ? poolShares(pool, amount, clock, liquidity) : curveShares(curve, amount, readMint(present(mint, 'the share mint')).supply, clock);
+      let row = pool ? poolShares(pool, amount, clock, liquidity) : curveShares(now.curve, amount, readMint(present(now.mint, 'the share mint')).supply, clock);
       if (pool && ['request-redeem', 'redeem'].includes(row.send)) {
         const held = heldBack(account);
         if (held) row = {...row, send: null, waits: waits(held)};
@@ -226,9 +230,8 @@ async function readHoldings(site, node, wallet, shared = {}) {
   found.push(...(releasedCore ? await releasedRows(site, node, wallet, null, portfolios) : portfolios));
   if (!pool) return found;
   for (const record of await recordsOf(site, node, 'request', pool.pool, wallet)) {
-    const trial = async () => (await behindPrices(site, node, wallet,
-      (await view.prices()).steps,
-      [lp.executeRequest(pool, {payer: wallet, request: record.address, record})], [record.address])).code;
+    const trial = async () => executionPlan(site, node, wallet, pool, await view.prices(),
+      [lp.executeRequest(pool, {payer: wallet, request: record.address, record})]);
     const rows = await requestRows(pool.raw, pool.found.state, record.address, record, clock, trial);
     const preview = !executionReturnReason(pool.found.state, record, clock.slot) && rows.some(row => row.send === 'execute')
       && (record.kind === REQUEST_KIND.deposit ? depositPreview(await view.snapshot(), record)

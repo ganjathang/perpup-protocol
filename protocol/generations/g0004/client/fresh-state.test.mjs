@@ -11,7 +11,7 @@ import {MAGIC, SIZE} from './core-accounts.mjs';
 import {PORTFOLIO, SITE, address, portfolio} from './exit-fixtures.mjs';
 import * as lp from './instructions/lp.mjs';
 import {RELEASED} from './lines.mjs';
-import {requestAddress} from './addresses.mjs';
+import {TOKEN_PROGRAM, requestAddress} from './addresses.mjs';
 import {POOL_COMMANDS} from './pool-commands.mjs';
 import {poolView} from './pool-snapshot.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
@@ -50,7 +50,7 @@ const unlisted = state => ({list: async () => [], load: async keys => keys.map(k
 
 const LINES = {
   'this line': (node, command, args) => {
-    const pool = {...POOL_ACCOUNTS, price: address(69), record: {}};
+    const pool = {...POOL_ACCOUNTS, price: address(69), record: {}, found: {state: 'gone'}};
     return POOL_COMMANDS[command](SITE, node, WALLET, args, pool, poolView(SITE, node, WALLET, pool));
   },
   'the released line': (node, command, args) => releasedInstructions(SITE, node, WALLET, command, args,
@@ -119,4 +119,21 @@ test('a claim of this line reads no market at all', async () => {
   }
   const [claim] = await PORTFOLIO_COMMANDS.claim(SITE, only(account), WALLET, {portfolio: PORTFOLIO}, {pool: {market: MARKET}});
   assert.equal(claim.data.at(-1), 1);
+});
+
+test('the payment of a released redemption is told only while the account it is measured on stays the same', async () => {
+  const token = amount => {
+    const data = Buffer.alloc(165);
+    data.writeBigUInt64LE(amount, 64);
+    data[108] = 1;
+    return {owner: TOKEN_PROGRAM, data};
+  };
+  const redeem = held => {
+    let reads = 0;
+    const node = {load: async () => [token(held[Math.min(reads++, held.length - 1)])], simulate: async () => ({code: null, accounts: [token(1_500n).data]})};
+    const args = {shares: 5n, userQuote: address(67), userShares: address(68)};
+    return endInstructions(SITE, node, WALLET, 'redeem', args, {...POOL_ACCOUNTS, tokenProgram: TOKEN_PROGRAM, record: {}});
+  };
+  await assert.rejects(redeem([1_000n]), /now 5 shares pay 500$/);
+  await assert.rejects(redeem([1_000n, 1_200n]), /moved while the payment was simulated/);
 });

@@ -7,11 +7,13 @@ import {requestAddress} from './addresses.mjs';
 import * as lp from './instructions/lp.mjs';
 import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, readRecord} from './pool-accounts.mjs';
 import {SLIPPAGE_BPS, REDEEM_FLAGS, depositLimit, redemptionLimits, resolvedRedemption} from './pool-values.mjs';
+import {TOO_LARGE} from './packet.mjs';
+import {pricedAtLook} from './pool-snapshot.mjs';
 import {Incomplete, newest, readable} from './reads.mjs';
 import {priceSource} from './price-steps.mjs';
 import {behindPrices, need, refusal, sourceSteps, withPrices} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
-import {LATER, chooseRequest, refuseOther} from './requests.mjs';
+import {MARK_BEHIND, NO_LOOK, refuseOther, requestFor} from './requests.mjs';
 import {tokenAccountOf, usable} from './site.mjs';
 
 const U64 = (1n << 64n) - 1n;
@@ -75,22 +77,30 @@ async function depositLimits(view, {amount, minOut, maxLoss, slippage}) {
 
 const PRICES_FIRST = 'this transaction executes nothing, it only brings the market to the newest price of its source, so that a refused '
   + 'execution cannot take that back. Send it, then send `execute` again';
+const NO_LOOK_NOW = 'the pool of the coin cannot be looked at now, or shows no price, and while there is a position the shares are priced only at a '
+  + `look of the execution's slot (${NO_LOOK}): nothing is sent, ask again later`;
 
 /**
- * The execution behind a look, or `steps` alone first (`pricesFirst`) where the market has not taken the newest price: a
- * refusal of a transaction that holds both would roll the price back with it, and the next one would meet the same. Once the
- * caller has sent them (`pricesSent`) and the source has published again since, both go together if they pass.
+ * How an execution goes now, `{code, prefix, instructions}` behind a look at most; or the price steps alone
+ * (`pricesFirst`) where the market has not taken the newest price, in every round: a refusal of a transaction that holds
+ * both would roll the price back with it, and the next one would meet the same. They are given only where they help: the
+ * record and the crank bring no look. Else `code` is the refusal and `reason` says it.
  */
-async function executionBehind(site, node, wallet, {steps, old}, execution, pricesSent) {
+export async function executionPlan(site, node, wallet, pool, {steps, old}, execution) {
   const look = sourceSteps(site, steps);
-  const now = steps.length || old ? await behindPrices(site, node, wallet, look, execution) : {prefix: [], code: null};
-  if (now.code === null) return {prefix: now.prefix, instructions: [...now.prefix, ...execution]};
-  const brings = steps.length > look.length;
-  const whole = brings ? await behindPrices(site, node, wallet, steps, execution) : now;
-  if (whole.code === null && pricesSent) return {prefix: whole.prefix, instructions: [...whole.prefix, ...execution]};
-  if (brings && (whole.code === null || LATER.includes(whole.code))) return {pricesFirst: PRICES_FIRST, instructions: steps};
-  throw refusal(old ?? `the node refuses this now (${whole.code}), with and without a new price`
-    + (LATER.includes(whole.code) ? ': the market has moved in this slot already: send it again in the next one' : ''));
+  const now = await behindPrices(site, node, wallet, look, execution);
+  if (now.code === null) return {code: null, prefix: now.prefix, instructions: [...now.prefix, ...execution]};
+  const lookless = pricedAtLook(pool) && !look.length;
+  if (now.code === NO_LOOK || (lookless && now.code === MARK_BEHIND)) return {code: now.code, reason: old ? `${NO_LOOK_NOW} (${old})` : NO_LOOK_NOW};
+  if (steps.length > look.length) {
+    // Only simulated together, to tell whether the price is what is missing.
+    const {code} = await node.simulate([...steps, ...execution], wallet, []);
+    if (code === null || code === MARK_BEHIND || (code === TOO_LARGE && now.code === MARK_BEHIND)) {
+      return {code: null, pricesFirst: PRICES_FIRST, instructions: steps};
+    }
+  }
+  return {code: now.code, reason: old ?? `the node refuses this now (${now.code}), with and without a new price`
+    + (now.code === MARK_BEHIND ? ': the market has moved in this slot already: send it again in the next one' : '')};
 }
 
 /** A request read at the address that pool, wallet and number give has to say the same itself. */
@@ -99,17 +109,16 @@ export function ownRequest(record, pool, wallet) {
   return record;
 }
 
-/**
- * The request that `command` acts on: the one named, read at its address so that no listing is needed, or the only one
- * in that state among those listed.
- */
-async function requestOf(site, node, wallet, pool, state, nonce) {
-  if (nonce === undefined) return chooseRequest(await recordsOf(site, node, 'request', pool.pool, wallet), state, nonce);
-  const address = requestAddress(site.wrapper, pool.pool, wallet, nonce);
-  const [account] = await node.load([address]);
-  const record = readRecord('request', account, site.wrapper);
-  return chooseRequest(record ? [ownRequest({address, ...record}, pool.pool, wallet)] : [], state, nonce);
-}
+/** The request that a command acts on, by `requestFor`: one that has a number is read at its address, so that no listing is needed. */
+const requestOf = (site, node, wallet, pool, state, {nonce, choice}) => requestFor(choice, state, nonce, {
+  all: () => recordsOf(site, node, 'request', pool.pool, wallet),
+  numbered: async number => {
+    const address = requestAddress(site.wrapper, pool.pool, wallet, number);
+    const [account] = await node.load([address]);
+    const record = readRecord('request', account, site.wrapper);
+    return record ? [ownRequest({address, ...record}, pool.pool, wallet)] : [];
+  },
+});
 
 /**
  * `rent` is the node's terms, read once for the transaction. `view` is the pool's of `pool-snapshot.mjs`: the limits that
@@ -135,20 +144,22 @@ export const POOL_COMMANDS = {
     return Object.assign([lp.requestDeposit(pool, {user: wallet, userQuote, userShares, amount, ...limits,
       nonce: nonce ?? await freeNonce(site, node, pool, wallet), fund: encodedRent(rent, RECORD_SIZE.request)})], {limits});
   },
-  execute: async (site, node, wallet, {nonce, named, pricesSent = false}, pool, view) => {
-    const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.pending, nonce);
+  execute: async (site, node, wallet, {nonce, choice, named}, pool, view) => {
+    const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.pending, {nonce, choice});
     refuseOther('execute', named, record);
     const prices = await view.prices();
-    const {prefix, pricesFirst, instructions} = await executionBehind(site, node, wallet, prices,
-      [lp.executeRequest(pool, {payer: wallet, request: record.address, record})], pricesSent);
+    const execution = [lp.executeRequest(pool, {payer: wallet, request: record.address, record})];
+    if (!prices.steps.length && !prices.old && !pricedAtLook(pool)) return execution;
+    const {code, reason, prefix, pricesFirst, instructions} = await executionPlan(site, node, wallet, pool, prices, execution);
+    if (code !== null) throw refusal(reason);
     if (pricesFirst) return Object.assign([...instructions], {pricesFirst});
     // The figures are read behind the steps that go with the execution, and no others.
     view.behind(prefix, prices.old);
     return instructions;
   },
   /** The owner gets the asset back on the account named, else on the recorded one, else on the usual one. */
-  cancel: async (site, node, wallet, {nonce, named}, pool) => {
-    const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.pending, nonce);
+  cancel: async (site, node, wallet, {nonce, choice, named}, pool) => {
+    const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.pending, {nonce, choice});
     const deposit = record.kind === REQUEST_KIND.deposit;
     refuseOther('cancel', named, record, deposit ? 'userQuote' : 'userShares');
     const [recorded, mint] = deposit ? [record.quoteAccount, pool.quoteMint] : [record.shareAccount, pool.shareMint];
@@ -157,8 +168,8 @@ export const POOL_COMMANDS = {
     if (destination === undefined && recorded !== usual && !usable((await node.load([recorded]))[0], wallet, mint)) destination = usual;
     return [lp.cancelRequest(pool, {caller: wallet, request: record.address, record, destination})];
   },
-  collect: async (site, node, wallet, {nonce, userQuote, userShares}, pool) => {
-    const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.collectible, nonce);
+  collect: async (site, node, wallet, {nonce, choice, userQuote, userShares}, pool) => {
+    const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.collectible, {nonce, choice});
     return [lp.collectRequest(pool, {owner: wallet, request: record.address, quoteAccount: userQuote, shareAccount: userShares})];
   },
   'settle-fees': async (site, node, wallet, args, pool, view) => {

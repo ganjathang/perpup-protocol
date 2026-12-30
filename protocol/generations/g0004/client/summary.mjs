@@ -94,8 +94,8 @@ async function recordAt(site, node, kind, address) {
 }
 const heldByRequest = record => `${record.amount} ${record.kind === REQUEST_KIND.deposit ? 'USDC base units' : 'shares'}`;
 
-async function requestAt(site, node, address, pool) {
-  const record = await recordAt(site, node, 'request', address);
+async function requestAt(site, node, address, pool, known) {
+  const record = known?.address === address ? known : await recordAt(site, node, 'request', address);
   if (record.pool !== pool) throw new Error(`the request at ${address} belongs to another pool`);
   return record;
 }
@@ -154,9 +154,9 @@ const WRAPPER = {
   },
   17: ({key}) => step('asserts the position, or the transaction fails', {portfolio: key(0), market: key(1)}),
   25: ({key}) => step('brings the market to the price of this slot', {market: key(0)}),
-  21: async ({site, node, key, released, marketState, snapshot}) => {
+  21: async ({site, node, key, released, marketState, snapshot, record: known}) => {
     const at = released ? 14 : 13;
-    const record = await requestAt(site, node, key(at), key(1));
+    const record = await requestAt(site, node, key(at), key(1), known);
     const fields = {coin: site.mint, pool: key(1), market: key(3), nonce: record.nonce,
       request: key(at), holds: heldByRequest(record), usdcTo: key(at + 2), sharesTo: key(at + 3)};
     const deposit = record.kind === REQUEST_KIND.deposit;
@@ -175,14 +175,14 @@ const WRAPPER = {
     const redemption = await redemptionFields({...record, shares: record.amount}, snapshot);
     return step('executes a request', {...fields, ...redemption, ...own(redemption.atCurrentMark)});
   },
-  22: async ({site, node, key, released}) => {
+  22: async ({site, node, key, released, record: known}) => {
     const at = released ? 5 : 4;
-    const record = await requestAt(site, node, key(at), key(1));
+    const record = await requestAt(site, node, key(at), key(1), known);
     return step('cancels a request', {coin: site.mint, pool: key(1), market: key(2), nonce: record.nonce,
       request: key(at), returns: heldByRequest(record), to: key(at + 3)});
   },
-  23: async ({site, node, key}) => {
-    const record = await requestAt(site, node, key(2), key(1));
+  23: async ({site, node, key, record: known}) => {
+    const record = await requestAt(site, node, key(2), key(1), known);
     return step('collects what a request owes', {coin: site.mint, pool: key(1), nonce: record.nonce,
       request: key(2), usdcBaseUnits: record.owedQuote, shares: record.owedShares, usdcTo: key(5), sharesTo: key(6)});
   },
@@ -274,10 +274,11 @@ async function readsPrice(node, {programId, data, keys}) {
 /**
  * `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. An opening is
  * told only if its accounts are those of the terms in the packet, and if these are `terms`, where the caller names the chosen ones.
- * `snapshot()` is the pool's reading that the packet's limits were computed from (`pool-snapshot.mjs`).
+ * `snapshot()` is the pool's reading that the packet's limits were computed from (`pool-snapshot.mjs`), `record` the request as
+ * it was read for the packet.
  */
 export async function describe(site, node, instructions, {released = false, terms = null, overtaken = false, scope = {},
-  marketState, snapshot} = {}) {
+  marketState, snapshot, record} = {}) {
   const summary = [];
   const accounts = [];
   const tables = new Map([[site.register, REGISTER], [site.curve, CURVE],
@@ -294,7 +295,7 @@ export async function describe(site, node, instructions, {released = false, term
     const read = tables.has(programId) || released || !await readsPrice(node, instruction) ? tables.get(programId)?.[data[0]]
       : PRICE_PROGRAM[data[0]];
     if (!read) throw new Error(`an instruction of ${programId} cannot be told, so it is not signed`);
-    const entry = await read({site, node, data, key, terms, overtaken, released, marketState, snapshot,
+    const entry = await read({site, node, data, key, terms, overtaken, released, marketState, snapshot, record,
       keys: keys.length, fund: account => accounts.push(account)});
     summary.push({...scope, ...entry});
   }

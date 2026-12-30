@@ -9,7 +9,7 @@ import * as lp from '../../g0003/client/instructions/lp.mjs';
 import {refreshMarket} from '../../g0003/client/instructions/market.mjs';
 import {withRefreshes} from './attempt.mjs';
 import {RELEASED} from './lines.mjs';
-import {readable} from './reads.mjs';
+import {Incomplete, readable} from './reads.mjs';
 import {ownPortfolio, portfolioOf} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
 import {balance, createTokenAccount} from './site.mjs';
@@ -35,6 +35,9 @@ async function redemption(node, wallet, c, shares, userShares, userQuote) {
   const {code, accounts} = await node.simulate([...(before ? [] : [createTokenAccount(wallet, c.quoteMint)]), pays], wallet, [userQuote]);
   if (code !== null) return {code};
   if (!accounts[0]) throw new Error('the simulated state of your USDC account cannot be read, so no payment is told');
+  // The payment is what the simulation adds, so the account has to hold the same before and behind it.
+  const [then] = await node.load([userQuote]);
+  if (balance(then) !== balance(before)) throw new Incomplete('your USDC account moved while the payment was simulated');
   return {code, pay: balance({owner: c.tokenProgram, data: accounts[0]}) - balance(before)};
 }
 

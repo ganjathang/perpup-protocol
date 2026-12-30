@@ -33,7 +33,8 @@ impl World {
         // What is recommended is carried out.
         if send == "execute" {
             let mut world = self.clone();
-            let args = world.brings_prices(coin, "carol", "execute", serde_json::json!({ "nonce": 101 }));
+            let args = serde_json::json!({ "nonce": 101 });
+            world.brings_prices(coin, "carol", "execute", &args);
             let execute = world.command(coin, "carol", "execute", args);
             let done = world.sends("carol", &execute);
             assert!(done.accepted, "{label}: told to execute, got {}", done.error);

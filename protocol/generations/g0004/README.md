@@ -437,8 +437,9 @@ contracts of the position times the difference between the mark and the look, ro
   any look within the signed limits. So somebody else's execution costs a user at most about as much as the exit fee. After
   a real move of the price others wait until the mark has followed: 80 to 90 seconds after 10%, about the whole
   window of 1,500 slots after 30%. Whoever disturbs the price in every slot can hold off others' executions, not the user's own.
-- The client brings the price in a transaction of its own before the look and the execution: refused together with them,
-  the steps of the mark would be rolled back, and the next attempt would meet the same.
+- The client brings the price in transactions of its own, in every round, and only then sends the look with the execution:
+  refused together with them, the steps of the mark would be rolled back, and the next attempt would meet the same. Where the
+  pool cannot be looked at (`1474`) it says so and sends nothing: the record and the crank bring no look.
 - A pool without a position, a price from Pyth, which has no looks, a market that is no longer running and
   `RedeemResolved` are priced as before.
 - If Core has already refreshed the market in this slot and the look moves the price, the mark cannot follow in the same
@@ -1057,8 +1058,9 @@ position: the worst price you accept.
 - `request-deposit` takes `--amount` and signs the most that leaving at once may cost: the amount times the slippage,
   or `--max-loss`. It also signs the least number of shares: those of now less the slippage, or `--min`. No request is
   built without a least amount. See [the pool's shares](#the-pools-shares).
-- `execute --send` first sends the price steps alone where the market is not at the newest price, up to eight times, and
-  then the look with the execution. Without `--send` it shows the first of these transactions.
+- `execute --send` first sends the price steps alone where the market is not at the newest price, and then the look with the
+  execution: at most eight transactions in all. Without `--send` it shows the first of them. Every other command sends one
+  transaction, `close-all` at most one for each market.
 - With `V` the payment for the shares asked plus the unpaid gain they give up, at the values now, `request-redeem` signs
   a least payment of `V` less the slippage, rounded up, and a largest unpaid gain given up of the slippage's part of
   `V`, rounded down. Without `--slippage` the least payment is also at least 99% of the payment shown: that payment is
@@ -1086,8 +1088,8 @@ position: the worst price you accept.
 - A transaction that would not fit the cluster's 1232 bytes is not sent to any node: the client takes fewer price steps,
   or says that it does not fit.
 - Your own token accounts that a command names and that do not exist yet are created with it: both requests create those
-  that their execution pays into. Where they do not fit beside a command and a priority fee, as beside an execution in a
-  market priced over two pools, the transaction creates them alone and says so in `accountsFirst`; send the command again
+  that their execution pays into. Where they do not fit beside a command and a priority fee, as beside a withdrawal
+  with the price steps of several markets, the transaction creates them alone and says so in `accountsFirst`; send the command again
   after it. Executing for somebody else creates no account: what cannot be paid out stays owed, and its holder collects it.
 
 Before signing, the client prints one `summary` entry for each instruction. The summary identifies the coin and the
@@ -1099,8 +1101,10 @@ burned and kept, payment, fee, unpaid gain and buffer given up. It shows the lim
 for 1,000 shares with a minimum of 998 can pay 499 when 500 shares are burned. The buffer given up has no signed limit.
 Where burning the last shares would leave unpaid gain or buffer, the estimate has the plain fields `sharesToKeep` and
 `sharesToKeepCapped`. The preview gives the reason for an estimated return or an unavailable quote.
-The signed limits and `atCurrentMark` come from one reading of the pool, one simulation (`client/pool-snapshot.mjs`);
-`pricedAt` names its slot, the mark and, where the shares are priced at a look, the look. While a pool priced from a
+The signed limits and `atCurrentMark` come from one reading of the pool, one simulation (`client/pool-snapshot.mjs`): the
+portfolio, the market, the price, the pool's record and the share supply. `pricedAt` names the mark and, where the shares are
+priced at a look, the look, with the slot of the look or else of the mark. The other figures are computed in the same way from one
+simulation or one answer of the node: what a curve or an ended market pays, a position with its market, the money to withdraw. While a pool priced from a
 pool has a position, that simulation has to take the look itself: a look that is only stored gives no figures.
 Execution uses the pool and price at execution time. If the request has expired or the market has ended, the summary
 names the reason and the asset returned in full (USDC for deposits, shares for redemptions). Where a request cannot be
@@ -1112,6 +1116,8 @@ option that a command does not use is refused.
 
 With one request open, `execute`, `cancel` and `collect` take it. With several, name one with `--nonce` (from `status`).
 With `--nonce` they read the request at its address, so this also works where the node lists no accounts.
+A command stays with the request that it began with, told by its number, kind, amount and slot. If that is gone before the last
+transaction, the command stops and says so; it never goes on with another one.
 `execute` pays the accounts that the request recorded and refuses an option that names others.
 
 ### Exit codes and recovery

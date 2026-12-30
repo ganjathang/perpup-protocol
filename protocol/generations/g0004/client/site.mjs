@@ -8,7 +8,7 @@
 // pool.
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
 import {poolContext} from '../../g0003/client/pool-context.mjs';
-import {ATA_PROGRAM, SYSTEM_PROGRAM, TOKEN_PROGRAM, curveAddresses, poolAddress, poolAddresses, releasedCurveAddresses, releasedPoolAddresses,
+import {ATA_PROGRAM, SYSTEM_PROGRAM, TOKEN_PROGRAM, configAddress, curveAddresses, poolAddress, poolAddresses, releasedCurveAddresses, releasedPoolAddresses,
   tokenAccountOf} from './addresses.mjs';
 import {readMarket, readPortfolio} from './core-accounts.mjs';
 import {decodeCurve} from './curve-accounts.mjs';
@@ -17,6 +17,7 @@ import {offerKey, termsOf} from './offer.mjs';
 import {fields} from './records.mjs';
 import {readPrice, readShares} from './pool-accounts.mjs';
 import {asFound} from './pool-values.mjs';
+import {Incomplete} from './reads.mjs';
 import {readMint, readTokenAccount} from './token-accounts.mjs';
 
 export const TOKEN_ACCOUNT_SIZE = 165;
@@ -135,12 +136,23 @@ function curveOf(site, key, account) {
   return curve;
 }
 
-/** The coin's curve alone, for the instructions that name nothing else of the deployment. */
-export async function readCurve(site, node) {
+/**
+ * The coin's curve alone, for the instructions that name nothing else of the deployment, with what its prices are computed
+ * from in the same answer of the node: the account of its share mint and the Register's config.
+ */
+export async function readCurveMoney(site, node) {
   const key = curveKeyOf(site);
-  const [account] = await node.load([key]);
-  return curveOf(site, key, account);
+  const [first] = await node.load([key]);
+  const {shareMint} = curveOf(site, key, first);
+  const [account, mint, config] = await node.load([key, shareMint, configAddress(site.register)]);
+  const curve = curveOf(site, key, account);
+  if (curve.shareMint !== shareMint) throw new Incomplete('the curve got another share mint while it was read');
+  return {curve, mint, config};
 }
+export const readCurve = async (site, node) => (await readCurveMoney(site, node)).curve;
+
+/** What a pool record names for good. */
+const LINKS = ['mint', 'epoch', 'curve', 'number', 'release', 'market', 'marketId', 'portfolio', 'shareMint', 'price'];
 
 /**
  * The coin's curve and, once its market has started, its pool with every account an instruction on it names. `older`
@@ -177,16 +189,18 @@ export async function readSite(site, node, takesDex = () => true, {allowOtherRel
   const at = poolAddresses(site.wrapper, site.adapterProgram, curveKey, site.epoch, pool.number);
   agree("the pool's curve", pool.curve, curveKey);
   agree("the pool's market", pool.market, at.market);
-  const accounts = await node.load([pool.market, pool.portfolio, pool.shareMint, pool.price]);
-  const [marketAccount, portfolio, shareMint, price] = accounts;
+  // Figures are computed from accounts of one answer, so the record is read again beside those that it names.
+  const [recordAccount, marketAccount, portfolio, shareMint, price] = await node.load([poolKey, pool.market, pool.portfolio, pool.shareMint, pool.price]);
+  const record = readShares(recordAccount, site.wrapper);
+  if (!record || LINKS.some(name => record[name] !== pool[name])) throw new Incomplete('the pool changed while it was read');
   const c = {wrapper: release.wrapper, pool: poolKey, shareMint: pool.shareMint, market: pool.market, portfolio: pool.portfolio, price: pool.price,
     rewardRecipient: at.rewardRecipient, feeEscrow: pool.feeEscrow, releaseEscrow: pool.releaseEscrow,
     depositEscrow: pool.depositEscrow, shareEscrow: pool.shareEscrow, matcherContext: pool.matcherContext, dex: release.preState, vault: release.vault,
     quoteMint: release.quoteMint, tokenProgram: release.tokenProgram, core: release.component0,
     adapterProgram: site.adapterProgram, adapterState: at.adapterState, oracleAuthority: at.oracleAuthority};
-  const inputs = {pool, dex: c.dex, shareSupply: need(shareMint && readMint(shareMint), 'share mint').supply,
+  const inputs = {pool: record, dex: c.dex, shareSupply: need(shareMint && readMint(shareMint), 'share mint').supply,
     market: readMarket(marketAccount, c.core), portfolio: readPortfolio(portfolio, c.core), price: price && readPrice(price)};
-  return {curve, pool: {...c, record: pool, inputs, found: asFound(inputs, inputs.market), raw: {price}}};
+  return {curve, pool: {...c, record, inputs, found: asFound(inputs, inputs.market), raw: {price}}};
 }
 
 /** The pool record of the released line, or null when the account is none. */
