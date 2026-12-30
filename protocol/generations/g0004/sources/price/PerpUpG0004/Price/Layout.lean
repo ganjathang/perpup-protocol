@@ -36,8 +36,8 @@ that none of them reads hold the state and the parameters. Fields marked (A) are
 | 216 | 8 | the price of the last look, not capped, in the unit of the published price: of the look that word 224 names. 0 for Pyth |
 | 224 | 8 | the last look: its slot << 16, and in the low 16 bits its distance from `M` in basis points, rounded up, at most 65,535. 0 for Pyth |
 | 232 | 1 | unit, a signed byte |
-| 233 | 1+1 | venue of the first pool and of the hop pool (`Venue`): 0 Raydium AMM v4, 1 Raydium CPMM |
-| 235 | 1 | reserved for a least active depth (`Venue.depth`), 0 |
+| 233 | 1+1 | venue of the first pool and of the hop pool (`Venue`): 0 Raydium AMM v4, 1 Raydium CPMM, 2 Orca Whirlpool, 3 PumpSwap |
+| 235 | 1+1 | least quote depth of the pool and of the hop pool (`Venue.depth`, `Venue.hopDepth`): an exponent `k` of `2^k` raw units of the quote, 0 for none |
 | 240 | 8 | gap: the last sample's distance from `M`, not capped, in units of the price |
 | 248 | 8 | the slots that the `run` samples cover |
 | 256 | 8 | net quote reserve of the first pool in USDC millionths |

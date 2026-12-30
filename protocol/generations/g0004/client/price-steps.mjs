@@ -55,11 +55,15 @@ export async function priceSource(node, key) {
 export async function depthsOf(node, key) {
   const source = await priceSource(node, key);
   if (!source?.instruction || source.pyth) return [];
+  // Fees stand in a pool and holdings in its vaults: a collection moves both, so one read takes every pool with its
+  // vaults. A Whirlpool's depth comes from the pool alone.
+  const places = source.pools.map(pool => pool.venue === VENUE.whirlpool ? [pool.address] : poolAccounts(pool).slice(0, 3));
+  const accounts = await node.load(places.flat());
+  if (accounts.some(account => !account)) return [];
   const found = [];
-  for (const [place, pool] of source.pools.entries()) {
-    const reserves = pool.venue !== VENUE.whirlpool;
-    const vaults = reserves ? await node.load(poolAccounts(pool).slice(1, 3)) : [];
-    if (vaults.some(vault => !vault)) return [];
+  for (const [place, {address, venue}] of source.pools.entries()) {
+    const [{data}, ...vaults] = accounts.splice(0, places[place].length);
+    const pool = {address, venue, data};
     const exponent = [source.record.depth, source.record.hopDepth][place];
     // bit 0 of the flags says for the first pool, bit 1 for the hop, that the quote is the pool's first token
     found.push({pool: pool.address, depth: quoteDepth(pool, (source.record.flags >> place & 1) === 1, vaults.map(vault => vault.data)),

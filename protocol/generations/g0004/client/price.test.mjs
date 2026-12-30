@@ -144,6 +144,16 @@ test('a minimum left out is a quarter of today\'s depth, and a reserve pool with
   assert.ok(initPrice({...request, pool: usdc}).data[4] > 0);
   assert.equal(initPrice({...request, pool: pump('pumpusdc'), depth: 0}).data[4], 0);
   assert.throws(() => initPrice({...request, pool: pump('pumpusdc')}), /name its least depth/);
+  // seven units hold no positive minimum: it is not dropped without a word
+  const holds = (at, amount) => {
+    const data = Buffer.from(amounts[1]);
+    data.writeBigUInt64LE(at + amount, 64);
+    return {...pump('pumpusdc'), vaults: [amounts[0], data]};
+  };
+  const fees = pump('pumpusdc').data.readBigUInt64LE(271) + pump('pumpusdc').data.readBigUInt64LE(279);
+  assert.throws(() => initPrice({...request, pool: holds(fees, 7n)}), /name 0 to open it without one/);
+  assert.equal(initPrice({...request, pool: holds(fees, 8n)}).data[4], 1);
+  assert.equal(initPrice({...request, pool: holds(fees, 7n), depth: 0}).data[4], 0);
 });
 
 test('a price account\'s two minima stand beside the depth its pools have now', async () => {
@@ -158,4 +168,32 @@ test('a price account\'s two minima stand beside the depth its pools have now', 
   const found = await depthsOf({load: async keys => keys.map(key => byKey.get(key))}, PRICE);
   const depth = quoteDepth(pump('pumpusdc'), false, [vault('baseVault'), vault('quoteVault')]);
   assert.deepEqual(found.map(of => [of.depth, of.minimum]), [[depth, 1n << 20n], [depth, 1n << 63n]]);
+});
+
+test('a collection of fees between two reads changes no depth that is shown', async () => {
+  const record = Buffer.alloc(304);
+  record.set(pack(['u8', 0]), 8);
+  record.set(pack(['key', pumpAt('pumpusdc')]), 136);
+  record.set([VENUE.pumpSwap, 0, 20], 233);
+  const fees = pump('pumpusdc').data.readBigUInt64LE(271);
+  assert.ok(fees > 0n);
+  // after the first answer the protocol collects its fees: the pool owes less and its vault holds less
+  let collected = false;
+  const account = key => {
+    if (key === PRICE) return {owner: PROGRAM, data: record};
+    const name = key === pumpAt('pumpusdc') ? 'pumpusdc' : ['baseVault', 'quoteVault']
+      .map(of => `pumpusdc.${of}`).find(of => pumpAt(of) === key);
+    const data = pumpData(name);
+    if (collected && name === 'pumpusdc') data.writeBigUInt64LE(0n, 271);
+    if (collected && name === 'pumpusdc.quoteVault') data.writeBigUInt64LE(data.readBigUInt64LE(64) - fees, 64);
+    return {data};
+  };
+  const node = {load: async keys => {
+    const answer = keys.map(account);
+    if (keys.includes(pumpAt('pumpusdc'))) collected = true;
+    return answer;
+  }};
+  const amounts = ['baseVault', 'quoteVault'].map(of => pumpData(`pumpusdc.${of}`));
+  const found = await depthsOf(node, PRICE);
+  assert.deepEqual(found.map(of => of.depth), [quoteDepth(pump('pumpusdc'), false, amounts)]);
 });

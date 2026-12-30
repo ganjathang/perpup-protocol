@@ -104,7 +104,8 @@ const MINTS = {[VENUE.raydiumV4]: [400, 432], [VENUE.raydiumCpmm]: [168, 200], [
 /** The quote mints that the program compiles in. */
 export const QUOTE_MINTS = {usdc: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', wsol: 'So11111111111111111111111111111111111111112'};
 
-/** The least depth of a pool as `Init` takes it: what the opener named, or else the proposal from today's depth. */
+/** The least depth of a pool as `Init` takes it: what the opener named, or else the proposal from today's depth. No
+ * minimum is fixed for good without the opener saying so: where none can be proposed, 0 has to be named. */
 function minimumOf(pool, quote, named) {
   if (named !== undefined) return named;
   if (pool.venue !== VENUE.whirlpool && !pool.vaults) {
@@ -112,14 +113,16 @@ function minimumOf(pool, quote, named) {
   }
   const [first, second] = MINTS[pool.venue].map(at => unpack('key', pool.data, at));
   if (first !== quote && second !== quote) throw new Error(`${pool.address} is no pool against ${quote}`);
-  return proposedDepth(quoteDepth(pool, first === quote, pool.vaults));
+  const proposed = proposedDepth(quoteDepth(pool, first === quote, pool.vaults));
+  if (!proposed) throw new Error(`${pool.address} has too little depth for a minimum: name 0 to open it without one`);
+  return proposed;
 }
 
 /**
  * `depth` and `hopDepth` are the least quote depth of the pool and of the hop pool, each the exponent of a power of two
  * in that pool's raw quote units, 0 for none: see `quoteDepth` and `proposedDepth`. Below it the price account takes no
  * look. Fixed for good. Left out, each is proposed from the pool as it stands (a pool with reserves then needs `vaults`,
- * the data of its two vaults, beside `data`); 0 is taken only when the opener names it.
+ * the data of its two vaults, from the same read as `data`); 0 is taken only when the opener names it.
  *
  * `Init` of one pool against USDC, or with `hop` (wSOL / USDC) `InitHop`. `price` is a new account of 304 bytes owned
  * by the program, and signs. `sampling` is fixed for good.

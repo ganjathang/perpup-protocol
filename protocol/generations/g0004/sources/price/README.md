@@ -102,7 +102,8 @@ Depth is what it costs to move the price now:
 | Orca Whirlpool | what the active liquidity gives at the current price, `liquidity x root` or `liquidity / root` (the virtual quote), compared with the minimum exactly, neither rounded mantissas nor a division. Never the vaults, which hold positions that are not active and uncollected fees. It is what the price would move through if that liquidity reached on: a position one tick spacing wide holds a small part of it |
 
 The client proposes a quarter of today's depth, rounded down to a power of two (`quoteDepth`, `proposedDepth`), for
-every minimum that the opener leaves out; 0 is taken only when the opener names it. `status` and a refused `price` show
+every minimum that the opener leaves out; 0 is taken only when the opener names it, so where no positive minimum can be
+proposed it stops and asks. `status` and a refused `price` show
 each pool's depth now beside its minimum (`depthsOf`). The minimum says nothing about who owns the liquidity or how long it
 stays.
 
@@ -193,8 +194,9 @@ From the public IDL (`pump-fun/pump-public-docs`, `idl/pump_amm.json`) and Mainn
   the **boost** `virtual + fees`, which is refused below 0 or above a word. On the recorded pools without a boost the
   virtual amount is exactly the fees' negative, so price and reserve are of the same amounts.
 - **A boosted pool's price partly rests on an amount that nobody can take out, so its depth counts only the real
-  money:** the boost enters the price, as people trade at it, and never the reserve figure or the depth, at `Init` as at
-  every later look.
+  money:** the boost enters the price, as people trade at it, and never a depth, at `Init` as at every later look. The
+  reserve figure of a first pool is what that pool really holds, valued at the second pool's price: where the second pool
+  is a boosted PumpSwap pool, its boost is in that price and so raises the figure.
 - `GlobalConfig` `ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw`, in the shared place: a look is refused while its
   `disable_flags` (56) stop buying or selling (bit 3 or 4). Creating, depositing and withdrawing stopped do not.
 - A base mint with a `PermanentDelegate` is refused, as beside CPMM: the price is read from the vaults.

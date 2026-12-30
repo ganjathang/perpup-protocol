@@ -16,18 +16,17 @@ import PerpUpG0004.Price.Concentrated
 
 No signer but the new account itself, no admin, no update of anything that `Init` binds. Anybody may call every
 instruction. One price account holds one source: a pool against USDC, two pools (coin / wSOL and wSOL / USDC), or a
-Pyth push account. Each pool is a Raydium AMM v4 or a Raydium CPMM pool (the venue, `Layout.lean`); two pools of one
-price account may differ in it. A venue only decides how a pool is read: every reader gives the same `PoolSeen`, and
-everything after it is one.
+Pyth push account. Each pool is a Raydium AMM v4, a Raydium CPMM, an Orca Whirlpool or a PumpSwap pool (the venue,
+`Layout.lean`); two pools of one price account may differ in it, and a PumpSwap pool of two stands beside a Whirlpool
+only. A venue only decides how a pool is read: every reader gives the same `PoolSeen`, and everything after it is one.
 
 A pool takes four **places**, whatever its venue: the pool, two vaults and the LP mint. Behind the places of the
-last pool stands one **shared** place for an account that both pools of a source may need; neither venue read today
-does. **A place that the venue does not use is not read**: its account may be any account that is not already in the
+last pool stands one **shared** place for an account that both pools of a source may need: PumpSwap's configuration. **A place that the venue does not use is not read**: its account may be any account that is not already in the
 instruction (`PriceBound.lean`, `shared_not_read`).
 
 | Op | Accounts | Data |
 | --- | --- | --- |
-| 0 `Init` | price (w, s), the pool's places, shared, base mint | 24: op, unit, venue, hop venue, 4 × 0, timing, counts |
+| 0 `Init` | price (w, s), the pool's places, shared, base mint | 24: op, unit, venue, hop venue, depth, hop depth, 2 × 0, timing, counts |
 | 1 `InitHop` | price (w, s), the pool's places, the hop pool's places, shared, base mint | as 0 |
 | 2 `Refresh` | price (w), the pool's places, shared | 1 |
 | 3 `RefreshHop` | price (w), the pool's places, the hop pool's places, shared | 1 |
@@ -201,8 +200,8 @@ them. -/
 /-- A PumpSwap pool. The first side is the base mint, the second the quote mint. The quote vault holds the protocol's
 and the creator's fees, which are not the pool's, and the pool prices with its virtual quote amount in place of them:
 the price side of the quote is the vault and the virtual amount, the reserve side the vault less the fees. The two
-differ by what the virtual amount exceeds the fees' negative, the boost, which is not below 0; `Init` takes only pools
-without one. -/
+differ by what the virtual amount exceeds the fees' negative, the boost, which is not below 0. It prices the pool as
+people trade at it; the depth counts only what the vault holds for the pool. -/
 @[inline] def readPump (pool baseVault quoteVault lpMint : Fin n) : Query (Fin n) l PoolSeen := do
   Query.check (← keyEqConst (.owner pool) Ids.PUMPSWAP) errPool
   Query.check ((← Query.word pool 0) == Pump.discriminator) errPool
@@ -425,7 +424,6 @@ may be one of Token-2022. `cpmm` is set for the two venues whose price is read f
   checkOpen (head.venue == Venue.whirlpool) 1 4 time
   let pump := head.venue == Venue.pumpSwap
   checkConfig pump 5
-  -- no boost: what prices the pool is what it holds
   let cpmm := head.venue == Venue.raydiumCpmm
   let coinAt := firstMintAt head.venue
   let pcAt := secondMintAt head.venue
