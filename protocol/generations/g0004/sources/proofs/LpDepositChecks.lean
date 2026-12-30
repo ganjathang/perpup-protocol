@@ -45,11 +45,11 @@ def prepared : SvmState :=
   ((s.writeU8 (base 2 + 88 + 44) 6).writeU8 (base 10 + 88 + 44) 6).writeU8 (base 10 + 88 + 45) 1
 def asked : SvmState := prepared.writeU8 (base 13 + 88 + Req.kind) 0
 
-/-- The first word of the key of every account. -/
+/-- The first word of the key of every account. Those that are identities follow the build. -/
 def heads : List (UInt64 × UInt64) :=
   [(0, 22136), (1, 10004732527894595278), (2, 30583), (3, 8738), (4, 13107), (5, 17476), (6, 9228088767874066086), (7, 65535),
-    (8, 11339236968702502939), (9, 1136684191829387308), (10, 1994197357881600099), (11, 10637895772709248262),
-    (12, 5893461742170310550), (13, 3778967445974262913), (14, 43690), (15, 61166), (16, 52428), (17, 6168),
+    (8, DEX_0), (9, VAULT_0), (10, QUOTE_MINT_0), (11, 10637895772709248262),
+    (12, CORE_PROGRAM_0), (13, 3778967445974262913), (14, 43690), (15, 61166), (16, 52428), (17, 6168),
     (18, 6425)]
 #guard heads.all fun w => (GraduationProofs.put asked LpRequestChecks.lasts).readU64 (base w.1 + 8) == w.2
 
