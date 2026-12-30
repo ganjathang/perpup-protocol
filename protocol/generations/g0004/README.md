@@ -1517,8 +1517,8 @@ market. New:
 | 71 | leverage of the market, 2 or 3 |
 | 72 to 103 | price account of the market |
 
-Numbers are little-endian. The data have exactly 104 bytes, any other length is refused (1152). The thirteen accounts are
-those of Generation 3; the slot is that of the offer. The Curve checks the ranges (1165), computes the offer and compares
+Numbers are little-endian. The data have exactly 104 bytes, any other length is refused (1152). The fourteen accounts are
+the thirteen of Generation 3 and, read-only at index 13, the price account; the slot is that of the offer. The Curve checks the ranges (1165), computes the offer and compares
 the curve's address with it (1191), and only then creates accounts. `open` of `client/instructions/curve.mjs` takes the coin
 and the terms and derives every address from them. For the review before signing, `client/summary.mjs` reads the terms out
 of the built packet and derives the addresses again: it refuses a packet whose curve, slot or coin is not that of its terms,
