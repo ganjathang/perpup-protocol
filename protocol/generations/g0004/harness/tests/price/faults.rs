@@ -66,6 +66,28 @@ fn faulty_readers_are_caught() {
     assert!(w.seen(price).reserve <= 7);
     caught("whirl_vault");
 
+    // a stopped CLMM pool read
+    let mut w = changed_build("clmm_status");
+    let pool = w.clmm("solusdc", solana_address::Address::new_unique());
+    w.change(pool.pool, |a| a.data[389] = 16);
+    w.init(&pool, 3, WORKING).unwrap();
+    caught("clmm_status");
+
+    // the first vault of a CLMM pool asked for by a Whirlpool's offsets
+    let mut w = changed_build("clmm_vault");
+    let pool = w.clmm("solusdc", solana_address::Address::new_unique());
+    assert!(w.init(&pool, 3, WORKING).is_err());
+    caught("clmm_vault");
+
+    // the fund's fees left in the reserve
+    let mut w = changed_build("clmm_fund");
+    let pool = w.clmm("solusdc", solana_address::Address::new_unique());
+    let held = word(&w.data(pool.pc_vault), 64) - word(&w.data(pool.pool), 317);
+    w.change(pool.pool, |a| set(&mut a.data, 1072, 1_000_000));
+    let price = w.init(&pool, 3, WORKING).unwrap();
+    assert_eq!(w.seen(price).reserve, held);
+    caught("clmm_fund");
+
     // the protocol's fees left in the reserve
     let mut w = changed_build("whirl_owed");
     let pool = w.whirl("solusdc", solana_address::Address::new_unique());

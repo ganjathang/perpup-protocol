@@ -18,7 +18,7 @@ fn of_pool(w: &World, p: &Pool) -> Value {
     let mut pool = account(w, p.pool);
     pool["venue"] = json!(p.venue);
     match p.venue {
-        ORCA_WHIRLPOOL => {}
+        ORCA_WHIRLPOOL | RAYDIUM_CLMM => {}
         METEORA_DLMM => pool["bins"] = account(w, p.lp_mint),
         _ => pool["vaults"] = json!([account(w, p.coin_vault), account(w, p.pc_vault)]),
     }
@@ -68,6 +68,7 @@ fn reversed(w: &mut World, p: &Pool) -> Pool {
             (397, 405, 8)],
         ORCA_WHIRLPOOL => &[(101, 181, 32), (133, 213, 32), (85, 93, 8)],
         PUMP_SWAP => &[(43, 75, 32), (139, 171, 32)],
+        RAYDIUM_CLMM => &[(73, 105, 32), (137, 169, 32), (233, 234, 1), (309, 317, 8), (1064, 1072, 8)],
         _ => &[(88, 120, 32), (152, 184, 32)],
     };
     w.change(p.pool, |a| {
@@ -102,7 +103,8 @@ fn the_client_gives_the_price_that_each_recorded_pool_gives_the_program() {
     let v4 = w.real("solusdc");
     let whirl = w.whirl("solusdc", SYSTEM);
     let dlmm = w.dlmm("solusdc");
-    for (name, pool, unit) in [("v4", &v4, 3), ("whirlpool", &whirl, 3), ("dlmm", &dlmm, 3), ("v4", &v4, -3)] {
+    let clmm = w.clmm("solusdc", SYSTEM);
+    for (name, pool, unit) in [("v4", &v4, 3), ("whirlpool", &whirl, 3), ("dlmm", &dlmm, 3), ("clmm", &clmm, 3), ("v4", &v4, -3)] {
         same(&mut w, name, pool, None, unit);
     }
     let pools = [
@@ -114,9 +116,10 @@ fn the_client_gives_the_price_that_each_recorded_pool_gives_the_program() {
     }
     let through = [
         ("v4", w.real("fart")), ("cpmm", w.real_cpmm("useless")), ("dlmm", w.dlmm("jupsol")),
+        ("clmm", w.clmm("raysol", TOKEN)),
     ];
     for (name, pool) in &through {
-        for (hop_name, hop) in [("v4", &v4), ("whirlpool", &whirl), ("dlmm", &dlmm)] {
+        for (hop_name, hop) in [("v4", &v4), ("whirlpool", &whirl), ("dlmm", &dlmm), ("clmm", &clmm)] {
             same(&mut w, &format!("{name} through {hop_name}"), pool, Some(hop), 3);
         }
     }
@@ -129,7 +132,8 @@ fn the_client_gives_the_price_that_each_recorded_pool_gives_the_program() {
 
 #[test]
 fn the_client_gives_the_same_price_with_the_tokens_of_a_pool_in_the_other_order() {
-    let pools: [(&str, fn(&mut World) -> Pool); 5] = [
+    let pools: [(&str, fn(&mut World) -> Pool); 6] = [
+        ("clmm", |w| w.clmm("solusdc", SYSTEM)),
         ("v4", |w| w.real("solusdc")), ("cpmm", |w| w.real_cpmm("near")), ("whirlpool", |w| w.whirl("trump", SYSTEM)),
         ("pumpswap", |w| w.pump("pumpusdc")), ("dlmm", |w| w.dlmm("trump")),
     ];

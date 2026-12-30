@@ -36,7 +36,7 @@ that none of them reads hold the state and the parameters. Fields marked (A) are
 | 216 | 8 | the price of the last look, not capped, in the unit of the published price: of the look that word 224 names. 0 for Pyth |
 | 224 | 8 | the last look: its slot << 16, and in the low 16 bits its distance from `M` in basis points, rounded up, at most 65,535. 0 for Pyth |
 | 232 | 1 | unit, a signed byte |
-| 233 | 1+1 | venue of the first pool and of the hop pool (`Venue`): 0 Raydium AMM v4, 1 Raydium CPMM, 2 Orca Whirlpool, 3 PumpSwap, 4 Meteora DLMM |
+| 233 | 1+1 | venue of the first pool and of the hop pool (`Venue`): 0 Raydium AMM v4, 1 Raydium CPMM, 2 Orca Whirlpool, 3 PumpSwap, 4 Meteora DLMM, 5 Raydium CLMM |
 | 235 | 1+1 | least quote depth of the pool and of the hop pool (`Venue.depth`, `Venue.hopDepth`): an exponent `k` of `2^k` raw units of the quote, 0 for none |
 | 240 | 8 | gap: the last sample's distance from `M`, not capped, in units of the price |
 | 248 | 8 | the slots that the `run` samples cover |
@@ -114,7 +114,30 @@ namespace Venue
   abbrev whirlpool : UInt64 := 2
   abbrev pumpSwap : UInt64 := 3
   abbrev meteoraDlmm : UInt64 := 4
+  abbrev raydiumClmm : UInt64 := 5
 end Venue
+
+/-! ### Fields of a Raydium CLMM pool (`PoolState`, 1,544 bytes, packed)
+
+From `programs/amm/src/states/pool.rs` of `raydium-io/raydium-clmm`. Its discriminator is that of a CPMM pool, the two
+accounts having the same name; the owner tells them apart. -/
+namespace Clmm
+  abbrev size      : UInt64 := 1544
+  abbrev mint0     : UInt64 := 73
+  abbrev mint1     : UInt64 := 105
+  abbrev vault0    : UInt64 := 137
+  abbrev vault1    : UInt64 := 169
+  abbrev liquidity : UInt64 := 237
+  abbrev root      : UInt64 := 253
+  abbrev protocol0 : UInt64 := 309
+  abbrev protocol1 : UInt64 := 317
+  abbrev status    : UInt64 := 389
+  /-- The bit of the status byte that stops swaps. -/
+  abbrev noSwap    : UInt8 := 16
+  abbrev fund0     : UInt64 := 1064
+  abbrev fund1     : UInt64 := 1072
+  abbrev openTime  : UInt64 := 1080
+end Clmm
 
 /-! ### Fields of a Meteora DLMM `LbPair` (904 bytes) and of its `BinArray` (10,136 bytes)
 

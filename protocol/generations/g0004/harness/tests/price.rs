@@ -10,6 +10,7 @@ mod price {
     pub mod world;
     mod arithmetic;
     mod client;
+    mod clmm;
     mod cpmm;
     mod identity;
     mod history;

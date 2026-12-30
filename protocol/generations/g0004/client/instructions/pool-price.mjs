@@ -5,7 +5,7 @@
 // or a keeper does not copy the arithmetic. The harness holds it to the program's stored prices to the unit.
 import {TOKEN_PROGRAM} from '../addresses.mjs';
 import {unpack} from '../bytes.mjs';
-import {MINTS, PUMPSWAP_CONFIG, QUOTE_MINTS, TOKEN_2022, VENUE, activeBin, binAmounts, checkHeld, quoteDepth}
+import {MINTS, PUMPSWAP_CONFIG, QUOTE_MINTS, STORED_ROOT, TOKEN_2022, VENUE, activeBin, binAmounts, checkHeld, quoteDepth}
   from './price.mjs';
 
 const MIN_PRICE = 10_000n;
@@ -81,6 +81,12 @@ function net(pool, owed) {
   });
 }
 
+/** The sides of a pool that stores the root of its price, which gives none without active liquidity. */
+function storedRoot({venue, data}) {
+  if (u128(data, STORED_ROOT[venue].liquidity) === 0n) refuse('the pool has no active liquidity');
+  return ratioOfRoot(u128(data, STORED_ROOT[venue].root));
+}
+
 /** The two sides of a pool whose ratio is its price, in the pool's order of its tokens. */
 const SIDES = {
   [VENUE.raydiumV4](pool, {time}) {
@@ -92,13 +98,16 @@ const SIDES = {
     if (pool.data[329] & 4 || time < u64(pool.data, 373)) refuse('the pool is closed for swaps');
     return net(pool, [[341, 357, 397], [349, 365, 405]]);
   },
+  [VENUE.raydiumClmm](pool, {time}) {
+    if (pool.data[389] & 16 || time <= u64(pool.data, 1080)) refuse('the pool is closed for swaps');
+    return storedRoot(pool);
+  },
   [VENUE.whirlpool](pool, {time}) {
-    if (u128(pool.data, 49) === 0n) refuse('the pool has no active liquidity');
     const {oracle} = pool;
     if (oracle && pool.data.readUInt16LE(41) !== pool.data.readUInt16LE(43) && u64(oracle.data, 40) > time) {
       refuse('the pool is not open yet');
     }
-    return ratioOfRoot(u128(pool.data, 65));
+    return storedRoot(pool);
   },
   [VENUE.pumpSwap](pool, {config}) {
     if (config?.address !== PUMPSWAP_CONFIG) refuse('PumpSwap\'s configuration was not read');
@@ -128,7 +137,7 @@ const SIDES = {
 
 /** The sides and the quote depth of one pool, whose quote is `quote`. */
 function read(pool, quote, around) {
-  const held = pool.venue === VENUE.whirlpool ? [] : pool.venue === VENUE.meteoraDlmm ? [pool.bins] : pool.vaults;
+  const held = STORED_ROOT[pool.venue] ? [] : pool.venue === VENUE.meteoraDlmm ? [pool.bins] : pool.vaults;
   if (!held || held.some(account => !account)) refuse('not every account of the pool was read');
   const quoteFirst = pairOf(pool)[0] === quote;
   let depth;

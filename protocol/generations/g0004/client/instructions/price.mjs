@@ -10,7 +10,7 @@ import {payer, readonly, writable} from './metas.mjs';
 
 export const PRICE_OP = {init: 0, initHop: 1, refresh: 2, refreshHop: 3, initPyth: 4, refreshPyth: 5};
 /** The venue of a pool, as the price account keeps it at 233 and 234. */
-export const VENUE = {raydiumV4: 0, raydiumCpmm: 1, whirlpool: 2, pumpSwap: 3, meteoraDlmm: 4};
+export const VENUE = {raydiumV4: 0, raydiumCpmm: 1, whirlpool: 2, pumpSwap: 3, meteoraDlmm: 4, raydiumClmm: 5};
 export const PUMPSWAP_CONFIG = 'ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw';
 export const WHIRLPOOL_PROGRAM = 'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc';
 export const DLMM_PROGRAM = 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo';
@@ -24,7 +24,11 @@ const POOL = {
   [VENUE.pumpSwap]: {atLeast: 287, coinVault: 139, pcVault: 171, lpMint: 107},
   // the program does not read the reserves of a DLMM pool; its fourth place is a bin array, below
   [VENUE.meteoraDlmm]: {size: 904, coinVault: 152, pcVault: 184, lpMint: null},
+  [VENUE.raydiumClmm]: {size: 1544, coinVault: 137, pcVault: 169, lpMint: null},
 };
+/** Where a pool that stores its price keeps the active liquidity and the root, each of 128 bits. Its depth comes from
+ * the pool alone, and its fourth place is not read by a look. */
+export const STORED_ROOT = {[VENUE.whirlpool]: {liquidity: 49, root: 65}, [VENUE.raydiumClmm]: {liquidity: 237, root: 253}};
 
 export const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 /** The program that owns a venue's pools, and the first eight bytes of one; a Raydium AMM v4 pool has none. */
@@ -34,6 +38,8 @@ const IDENTITY = {
   [VENUE.whirlpool]: {owner: WHIRLPOOL_PROGRAM, discriminator: '3f95d10ce1806309'},
   [VENUE.pumpSwap]: {owner: 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA', discriminator: 'f19a6d0411b16dbc'},
   [VENUE.meteoraDlmm]: {owner: DLMM_PROGRAM, discriminator: '210b3162b565b10d'},
+  // the account's name, and so its first bytes, are those of a CPMM pool: the owner tells them apart
+  [VENUE.raydiumClmm]: {owner: 'CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK', discriminator: 'f7ede3f5d7c3de46'},
 };
 const BIN_ARRAY = {size: 10136, discriminator: '5c8e5cdc059446b5'};
 
@@ -121,7 +127,7 @@ export function checkHeld(pool, held) {
     }
     return;
   }
-  if (venue === VENUE.whirlpool) return;
+  if (STORED_ROOT[venue]) return;
   for (const [side, vault] of held.entries()) {
     const long = vault.owner === TOKEN_2022 && vault.data.length > 165 && vault.data[165] === 2;
     if (vault.address !== poolAccounts(pool)[side + 1]
@@ -147,7 +153,7 @@ export function binAmounts(pool, array, place, first) {
 
 /**
  * The quote that stands at a pool's price now, in raw units, as the program measures it: what a pool with reserves holds
- * of the quote for itself, what a Whirlpool's active liquidity gives at the current price, never its vaults, and what the
+ * of the quote for itself, what the active liquidity of a Whirlpool or a CLMM pool gives at the current price, never its vaults, and what the
  * active bin of a DLMM pool and its neighbour on the quote's side hold of it. It is not what it costs to move the price,
  * and it can be withdrawn. `quoteFirst` says that the quote is the pool's first token. `pool` is `{address, venue, owner,
  * data}` and `held` the accounts that the depth is read from, `depthAccounts`, each `{address, owner, data}`; an account
@@ -157,9 +163,10 @@ export function quoteDepth(pool, quoteFirst, held) {
   checkHeld(pool, held);
   const {venue, data} = pool;
   const word = at => data.readBigUInt64LE(at);
-  if (venue === VENUE.whirlpool) {
-    const liquidity = word(49) + (word(57) << 64n);
-    const root = word(65) + (word(73) << 64n);
+  if (STORED_ROOT[venue]) {
+    const at = STORED_ROOT[venue];
+    const liquidity = word(at.liquidity) + (word(at.liquidity + 8) << 64n);
+    const root = word(at.root) + (word(at.root + 8) << 64n);
     return quoteFirst ? (liquidity << 64n) / root : (liquidity * root) >> 64n;
   }
   if (venue === VENUE.meteoraDlmm) {
@@ -190,14 +197,14 @@ export function proposedDepth(depth) {
 
 /** Where each venue's pool names its two tokens' mints, in its order. */
 export const MINTS = {[VENUE.raydiumV4]: [400, 432], [VENUE.raydiumCpmm]: [168, 200], [VENUE.whirlpool]: [101, 181],
-  [VENUE.pumpSwap]: [43, 75], [VENUE.meteoraDlmm]: [88, 120]};
+  [VENUE.pumpSwap]: [43, 75], [VENUE.meteoraDlmm]: [88, 120], [VENUE.raydiumClmm]: [73, 105]};
 /** The quote mints that the program compiles in. */
 export const QUOTE_MINTS = {usdc: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', wsol: 'So11111111111111111111111111111111111111112'};
 
 /** The accounts beside the pool whose data its depth is read from: the two vaults of a pool with reserves, the bin array
- * of a DLMM pool, none for a Whirlpool. */
+ * of a DLMM pool, none where the pool stores its price (`STORED_ROOT`). */
 export function depthAccounts(pool) {
-  if (pool.venue === VENUE.whirlpool) return [];
+  if (STORED_ROOT[pool.venue]) return [];
   return poolAccounts(pool).slice(...(pool.venue === VENUE.meteoraDlmm ? [3, 4] : [1, 3]));
 }
 
@@ -206,7 +213,7 @@ export function depthAccounts(pool) {
 function minimumOf(pool, quote, named) {
   if (named !== undefined) return named;
   const held = pool.venue === VENUE.meteoraDlmm ? pool.bins && [pool.bins] : pool.vaults;
-  if (pool.venue !== VENUE.whirlpool && !held) {
+  if (!STORED_ROOT[pool.venue] && !held) {
     const what = pool.venue === VENUE.meteoraDlmm ? 'the bin array (pool.bins)' : 'the two vaults (pool.vaults)';
     throw new Error(`give ${what} of ${pool.address}, or name its least depth, 0 for none`);
   }

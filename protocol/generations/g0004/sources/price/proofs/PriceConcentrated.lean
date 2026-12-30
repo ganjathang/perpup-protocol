@@ -899,6 +899,33 @@ theorem product_exact {lh ll rh rl : UInt64} (l0 : stored lh ll ≠ 0) (r0 : sto
       omega
     rw [value, Nat.le_div_iff_mul_le (Nat.two_pow_pos 64), ← Nat.pow_add]
 
+/-- The two depths of a pool with active liquidity, of which a ratio was taken from its root, are compared exactly. -/
+theorem depths_exact {hl ll rh rl : UInt64} {r : Concentrated.Ratio} {v : Concentrated.Depth} {k : Nat} (small : k < 64)
+    (liquid : ll ||| hl ≠ 0) (priced : (Concentrated.ratioOfRoot rh rl).eval = .ok r)
+    (deeped : (Concentrated.depthOf hl ll rh rl).eval = .ok v) :
+    (2 ^ k ≤ v.first.toNat ↔ 2 ^ k * stored rh rl ≤ stored hl ll * 2 ^ 64) ∧
+      (2 ^ k ≤ v.second.toNat ↔ 2 ^ (k + 64) ≤ stored hl ll * stored rh rl) := by
+  have l0 : stored hl ll ≠ 0 := by
+    intro none_
+    have low := ll.toNat_lt
+    have zero : hl = 0 ∧ ll = 0 := by
+      unfold stored at none_
+      exact ⟨UInt64.toNat_inj.mp (by rw [UInt64.toNat_zero]; omega),
+        UInt64.toNat_inj.mp (by rw [UInt64.toNat_zero]; omega)⟩
+    exact liquid (by rw [zero.1, zero.2]; rfl)
+  have root0 : stored rh rl ≠ 0 := by
+    intro none_
+    have refused := root_refused (hi := rh) (lo := rl) (.inl (by rw [none_]; decide))
+    rw [refused] at priced
+    cases priced
+  obtain ⟨d, product, second⟩ := product_exact l0 root0
+  unfold depthOf at deeped
+  dsimp only at deeped
+  obtain ⟨d', ran, done⟩ := Scalar.eval_ok_bind.mp deeped
+  obtain rfl : d = d' := Except.ok.inj (product.symm.trans ran)
+  obtain rfl := Except.ok.inj done
+  exact ⟨inverse_exact l0 root0 small, second k small⟩
+
 /-- **A Whirlpool's two depths are compared exactly.** For every minimum `2^k` that can be asked: the depth of its first
 token passes it iff `l / root >= 2^k`, that of its second iff `l * root >= 2^(k + 64)`, the root with 64 binary places. -/
 theorem whirl_depth {n : Nat} {x : Query.Inputs (Fin n)} {pool vaultA vaultB : Fin n} {p : PoolSeen}
@@ -908,28 +935,19 @@ theorem whirl_depth {n : Nat} {x : Query.Inputs (Fin n)} {pool vaultA vaultB : F
     (2 ^ k ≤ p.coinDepth.toNat ↔ 2 ^ k * root ≤ l * 2 ^ 64) ∧ (2 ^ k ≤ p.pcDepth.toNat ↔ 2 ^ (k + 64) ≤ l * root) := by
   intro l root
   obtain ⟨r, v, priced, deeped, same⟩ := is.seen
-  have l0 : l ≠ 0 := by
-    intro none_
-    have low := (byteArrayReadU64 (x.acct pool).data 49).toNat_lt
-    have zero : byteArrayReadU64 (x.acct pool).data 57 = 0 ∧ byteArrayReadU64 (x.acct pool).data 49 = 0 := by
-      unfold l stored at none_
-      exact ⟨UInt64.toNat_inj.mp (by rw [UInt64.toNat_zero]; omega),
-        UInt64.toNat_inj.mp (by rw [UInt64.toNat_zero]; omega)⟩
-    exact is.liquidity (by rw [zero.1, zero.2]; rfl)
-  have root0 : root ≠ 0 := by
-    intro none_
-    have refused := root_refused (hi := byteArrayReadU64 (x.acct pool).data 73)
-      (lo := byteArrayReadU64 (x.acct pool).data 65) (.inl (by rw [show stored _ _ = root from rfl, none_]; decide))
-    rw [refused] at priced
-    cases priced
-  obtain ⟨d, product, second⟩ := product_exact l0 root0
-  unfold depthOf at deeped
-  dsimp only at deeped
-  obtain ⟨d', ran, done⟩ := Scalar.eval_ok_bind.mp deeped
-  obtain rfl : d = d' := Except.ok.inj (product.symm.trans ran)
-  obtain rfl := Except.ok.inj done
   rw [same]
-  exact ⟨inverse_exact l0 root0 small, second k small⟩
+  exact depths_exact small is.liquidity priced deeped
+
+/-- **A CLMM pool's two depths are compared exactly**, as a Whirlpool's. -/
+theorem clmm_depth {n : Nat} {x : Query.Inputs (Fin n)} {pool vaultA vaultB : Fin n} {time : UInt64} {p : PoolSeen}
+    (is : PriceSources.ClmmIs x pool vaultA vaultB time p) {k : Nat} (small : k < 64) :
+    let l := stored (byteArrayReadU64 (x.acct pool).data 245) (byteArrayReadU64 (x.acct pool).data 237)
+    let root := stored (byteArrayReadU64 (x.acct pool).data 261) (byteArrayReadU64 (x.acct pool).data 253)
+    (2 ^ k ≤ p.coinDepth.toNat ↔ 2 ^ k * root ≤ l * 2 ^ 64) ∧ (2 ^ k ≤ p.pcDepth.toNat ↔ 2 ^ (k + 64) ≤ l * root) := by
+  intro l root
+  obtain ⟨r, v, priced, deeped, same⟩ := is.seen
+  rw [same]
+  exact depths_exact small is.liquidity priced deeped
 
 /-- **A DLMM pool is priced at the price that its active bin stores**, `price / 2^64`, at least 2: the ratio that the
 look takes is that of this number, with the rounding of `bin_is`. -/

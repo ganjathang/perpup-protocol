@@ -65,6 +65,7 @@ pub const RAYDIUM_CPMM: u8 = 1;
 pub const ORCA_WHIRLPOOL: u8 = 2;
 pub const PUMP_SWAP: u8 = 3;
 pub const METEORA_DLMM: u8 = 4;
+pub const RAYDIUM_CLMM: u8 = 5;
 pub const PUMPSWAP: Address = Address::from_str_const("pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA");
 pub const PUMP_CONFIG: Address = Address::from_str_const("ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw");
 pub const WHIRLPOOL: Address = Address::from_str_const("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc");
@@ -482,6 +483,21 @@ impl World {
         Pool {
             pool: at(""), coin_vault: at(".reserveX"), pc_vault: at(".reserveY"), lp_mint: at(".bins"),
             coin_mint: at(".mintX"), pc_mint: at(".mintY"), venue: METEORA_DLMM,
+        }
+    }
+
+    /// The CLMM pool `clmm.<name>` of the fixtures, loaded, with its vaults and mints. `coin` and `pc` are its tokens 0
+    /// and 1. Its fourth place is not read: `filler` stands there.
+    pub fn clmm(&mut self, name: &str, filler: Address) -> Pool {
+        let prefix = format!("clmm.{name}");
+        self.load(&[&prefix]);
+        let all = fixture("price_accounts.json");
+        let at: Address = all[&prefix]["address"].as_str().unwrap().parse().unwrap();
+        let data = self.data(at);
+        let key = |off: usize| Address::try_from(&data[off..off + 32]).unwrap();
+        Pool {
+            pool: at, coin_vault: key(137), pc_vault: key(169), lp_mint: filler, coin_mint: key(73),
+            pc_mint: key(105), venue: RAYDIUM_CLMM,
         }
     }
 

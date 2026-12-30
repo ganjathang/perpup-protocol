@@ -196,6 +196,35 @@ theorem readWhirl_ok {n l : Nat} {x : Inputs (Fin n)} {pool vaultA vaultB : Fin 
   obtain ⟨o, s, d, liquid, a, b, price, priced, depth, deeped, rfl⟩ := h
   exact ⟨o, s, d, liquid, checkVault_ok a, checkVault_ok b, price, depth, priced, deeped, rfl⟩
 
+/-- The account at `pool` is a Raydium CLMM pool that allows swaps and is open, with active liquidity, and the two vaults
+are its own. `p` is the ratio of its stored root with what the vaults hold less the protocol's and the fund's fees. -/
+structure ClmmIs {n : Nat} (x : Inputs (Fin n)) (pool vaultA vaultB : Fin n) (time : UInt64) (p : PoolSeen) : Prop where
+  owner : (x.acct pool).owner = Ids.RAYDIUM_CLMM
+  size : UInt64.ofNat (x.acct pool).data.size = 1544
+  discriminator : byteArrayReadU64 (x.acct pool).data 0 = Cpmm.discriminator
+  status : byteArrayRead (x.acct pool).data 389 &&& 16 = 0
+  open_ : byteArrayReadU64 (x.acct pool).data 1080 < time
+  liquidity : byteArrayReadU64 (x.acct pool).data 237 ||| byteArrayReadU64 (x.acct pool).data 245 ≠ 0
+  a : VaultIs x pool vaultA 137 73
+  b : VaultIs x pool vaultB 169 105
+  seen : ∃ r v, (Concentrated.ratioOfRoot (byteArrayReadU64 (x.acct pool).data 261)
+      (byteArrayReadU64 (x.acct pool).data 253)).eval = .ok r ∧
+    (Concentrated.depthOf (byteArrayReadU64 (x.acct pool).data 245) (byteArrayReadU64 (x.acct pool).data 237)
+      (byteArrayReadU64 (x.acct pool).data 261) (byteArrayReadU64 (x.acct pool).data 253)).eval = .ok v ∧
+    p = ⟨r.first, r.second, 0, 0,
+      heldOf (heldOf (byteArrayReadU64 (x.acct vaultA).data 64) (byteArrayReadU64 (x.acct pool).data 309))
+        (byteArrayReadU64 (x.acct pool).data 1064),
+      heldOf (heldOf (byteArrayReadU64 (x.acct vaultB).data 64) (byteArrayReadU64 (x.acct pool).data 317))
+        (byteArrayReadU64 (x.acct pool).data 1072),
+      v.first, v.second⟩
+
+theorem readClmm_ok {n l : Nat} {x : Inputs (Fin n)} {pool vaultA vaultB : Fin n} {time : UInt64} {p : PoolSeen}
+    (h : (readClmm (l := l) pool vaultA vaultB time).eval x = .ok p) : ClmmIs x pool vaultA vaultB time p := by
+  unfold readClmm at h
+  query_ok [keyEqConst, Query.size] at h
+  obtain ⟨o, s, d, ⟨status, open_⟩, liquid, a, b, price, priced, depth, deeped, rfl⟩ := h
+  exact ⟨o, s, d, status, open_, liquid, checkVault_ok a, checkVault_ok b, price, depth, priced, deeped, rfl⟩
+
 /-- What the virtual quote amount and the fees of a PumpSwap pool add up to: the amount that prices the pool beyond
 what its quote vault holds for it. The program refuses a pool where this is not a word of 64 bits. -/
 def boostOf {n : Nat} (x : Inputs (Fin n)) (pool : Fin n) : UInt64 :=
@@ -361,14 +390,15 @@ def LegIs {n : Nat} (x : Inputs (Fin n)) (venue : UInt64) (pool coinVault pcVaul
   venue = Venue.raydiumCpmm ∧ CpmmIs x pool coinVault pcVault lpMint time p ∨
   venue = Venue.whirlpool ∧ WhirlIs x pool coinVault pcVault p ∨
   venue = Venue.pumpSwap ∧ PumpIs x pool coinVault pcVault lpMint p ∨
-  venue = Venue.meteoraDlmm ∧ DlmmIs x pool lpMint p
+  venue = Venue.meteoraDlmm ∧ DlmmIs x pool lpMint p ∨
+  venue = Venue.raydiumClmm ∧ ClmmIs x pool coinVault pcVault time p
 
 theorem readVenue_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool coinVault pcVault lpMint : Fin n}
     {time : UInt64} {p : PoolSeen} (h : (readVenue (l := l) venue pool coinVault pcVault lpMint time).eval x = .ok p) :
     LegIs x venue pool coinVault pcVault lpMint time p := by
   change (if (venue == Venue.raydiumV4) then _ else if (venue == Venue.raydiumCpmm) then _
     else if (venue == Venue.pumpSwap) then _ else if (venue == Venue.meteoraDlmm) then _
-    else _ : Except _ PoolSeen) = _ at h
+    else if (venue == Venue.raydiumClmm) then _ else _ : Except _ PoolSeen) = _ at h
   split at h
   · next is => exact .inl ⟨eq_of_beq is, readPool_ok h⟩
   split at h
@@ -376,7 +406,9 @@ theorem readVenue_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool coi
   split at h
   · next is => exact .inr (.inr (.inr (.inl ⟨eq_of_beq is, readPump_ok h⟩)))
   split at h
-  · next is => exact .inr (.inr (.inr (.inr ⟨eq_of_beq is, readDlmm_ok h⟩)))
+  · next is => exact .inr (.inr (.inr (.inr (.inl ⟨eq_of_beq is, readDlmm_ok h⟩))))
+  split at h
+  · next is => exact .inr (.inr (.inr (.inr (.inr ⟨eq_of_beq is, readClmm_ok h⟩))))
   · rw [Query.query_bind] at h
     obtain ⟨_, known, h⟩ := h
     exact .inr (.inr (.inl ⟨eq_of_beq (Query.check_ok.mp known), readWhirl_ok h⟩))

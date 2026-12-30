@@ -42,6 +42,9 @@ def PUMPSWAP_CONFIG : Pubkey := ⟨0xaa551ffe44a60b89, 0xd314ecd2d21cf119, 0xf7e
 /-- Meteora DLMM, `LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo`. -/
 def METEORA_DLMM : Pubkey := ⟨0x26e884bc2fe1e904, 0xce0c64e2e9cc32c9, 0x92b073621c0c5915, 0xbcb020853bba0857⟩
 
+/-- Raydium CLMM, `CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK`. -/
+def RAYDIUM_CLMM : Pubkey := ⟨0xb55dcf049ecad5a5, 0xb12ce32fba14b790, 0x22b792c1c13f1359, 0x1e40b09cd307fd57⟩
+
 /-! ### The Pyth sources: mint, feed id and push account belong together, and only these are served -/
 
 /-- `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`. -/
