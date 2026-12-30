@@ -8,6 +8,7 @@ import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
 import {activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
   refreshPrice} from './instructions/price.mjs';
+import {poolPrice, routeAllowed} from './instructions/pool-price.mjs';
 import {depthsOf, priceSource} from './price-steps.mjs';
 
 const fixtures = JSON.parse(readFileSync(new URL('../harness/fixtures/price_accounts.json', import.meta.url)));
@@ -280,6 +281,14 @@ test('no depth is computed from an account that is not the pool\'s', () => {
   const [base, quote] = pumpVaults('pumpusdc');
   assert.throws(() => quoteDepth(usdc, false, [base, base]), /the second vault/);
   assert.throws(() => quoteDepth(usdc, false, [base, {...quote, owner: PROGRAM}]), /the second vault/);
+  // SPL Token knows no longer account, and a CPMM pool names the program of each side
+  const extended = Buffer.concat([quote.data, Buffer.from([2])]);
+  assert.throws(() => quoteDepth(usdc, false, [base, {...quote, data: extended}]), /the second vault/);
+  const near = {...account('pool.near'), venue: VENUE.raydiumCpmm};
+  const held = ['vaultCoin', 'vaultPc'].map(of => account(`near.${of}`));
+  assert.ok(quoteDepth(near, false, held) > 0n);
+  const other = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+  assert.throws(() => quoteDepth(near, false, [held[0], {...held[1], owner: other}]), /the second vault/);
   for (const at of [0, 108]) {
     const data = Buffer.from(quote.data);
     data[at] ^= 1;
@@ -295,7 +304,7 @@ test('a DLMM pool that moves into another array between two reads is found again
   const pool = dlmm('trump');
   const there = standing(pool, -4 * 70 - 1);
   const other = binArrayAddress(there);
-  const run = async moves => {
+  const run = async (moves, gone) => {
     let reads = 0;
     const node = {load: async keys => keys.map(key => {
       if (key === PRICE) return {owner: PROGRAM, data: record};
@@ -306,11 +315,56 @@ test('a DLMM pool that moves into another array between two reads is found again
         return moved ? {owner: pool.owner, data: there.data} : {owner: pool.owner, data: pool.data};
       }
       assert.ok(key === pool.bins.address || key === other);
-      return pool.bins;
+      // with `gone` the array asked for no longer exists once the pool has left it
+      return gone && moved ? null : pool.bins;
     })};
     return depthsOf(node, PRICE);
   };
   assert.equal((await run(0)).length, 1);
   assert.equal((await run(2)).length, 1);
   assert.deepEqual(await run(3), []);
+  assert.equal((await run(1, true)).length, 1);
+});
+
+test('a route is a pool against USDC, or one against wSOL with a wSOL / USDC pool', () => {
+  const whirl = name => ({...account(`whirl.${name}`), venue: VENUE.whirlpool});
+  const [troll, usdcPump, sol] = [pump('troll'), pump('pumpusdc'), whirl('solusdc')];
+  assert.ok(routeAllowed(usdcPump));
+  assert.ok(routeAllowed(sol));
+  assert.ok(routeAllowed(troll, sol));
+  // alone a pool against wSOL has no USDC price, and a hop needs both halves
+  assert.ok(!routeAllowed(troll));
+  assert.ok(!routeAllowed(usdcPump, sol));
+  assert.ok(!routeAllowed(troll, usdcPump));
+  // USDC is not priced by way of itself, and two PumpSwap pools have no room together
+  assert.ok(!routeAllowed(sol, sol));
+  assert.ok(!routeAllowed(troll, {...sol, venue: VENUE.raydiumCpmm, data: account('pool.near').data}));
+  assert.ok(!routeAllowed(troll, troll));
+});
+
+test('a pool that gives no price says why', () => {
+  const usdc = {...pump('pumpusdc'), vaults: pumpVaults('pumpusdc')};
+  const request = {baseMint: account('pump.pumpusdc.baseMint'), pool: usdc, config: account('pump.config'), unit: 3,
+    time: 1_800_000_000, slot: 1};
+  const reason = change => {
+    const data = Buffer.from(usdc.data);
+    change(data);
+    return poolPrice({...request, pool: {...usdc, data}}).reason;
+  };
+  assert.equal(poolPrice(request).reason, null);
+  assert.ok(poolPrice(request).price > 0n);
+  assert.equal(poolPrice(request).depth, quoteDepth(usdc, false, usdc.vaults));
+  assert.match(reason(data => { data.writeBigInt64LE(-(1n << 62n), 245); data.writeBigInt64LE(-1n, 253); }), /below 0/);
+  assert.match(poolPrice({...request, pool: {...usdc, data: usdc.data.subarray(0, 286)}}).reason, /no pool of venue/);
+  assert.match(poolPrice({...request, config: undefined}).reason, /configuration/);
+  const stopped = Buffer.from(request.config.data);
+  stopped[56] |= 8;
+  assert.match(poolPrice({...request, config: {...request.config, data: stopped}}).reason, /stopped/);
+  const delegated = Buffer.alloc(170);
+  request.baseMint.data.copy(delegated, 0, 0, 82);
+  delegated[165] = 1;
+  delegated.writeUInt16LE(12, 166);
+  const mint = {...request.baseMint, owner: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', data: delegated};
+  assert.match(poolPrice({...request, baseMint: mint}).reason, /permanent delegate/);
+  assert.match(poolPrice({...request, unit: 19}).reason, /unit|range/);
 });

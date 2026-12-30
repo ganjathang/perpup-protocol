@@ -63,15 +63,16 @@ export async function depthsOf(node, key) {
     const places = source.pools.map(pool => [pool.address, ...depthAccounts(pool)]);
     const addresses = places.flat();
     const accounts = await node.load(addresses);
-    if (accounts.some(account => !account)) return [];
-    const read = accounts.map(({owner, data}, at) => ({address: addresses[at], owner, data}));
+    const read = accounts.map((account, at) => account && {address: addresses[at], owner: account.owner, data: account.data});
     const pools = source.pools.map(({venue}, place) => {
-      const [{address, owner, data}, ...held] = read.splice(0, places[place].length);
-      return {pool: {address, venue, owner, data}, held};
+      const [found, ...held] = read.splice(0, places[place].length);
+      return {pool: found && {...found, venue}, asked: places[place].slice(1), held};
     });
-    const moved = pools.some(({pool, held}) =>
-      pool.venue === VENUE.meteoraDlmm && poolAccounts(pool) && binArrayAddress(pool) !== held[0].address);
+    // before a missing account: the array that was asked for may be gone because the price has left it
+    const moved = pools.some(({pool, asked}) =>
+      pool?.venue === VENUE.meteoraDlmm && poolAccounts(pool) && binArrayAddress(pool) !== asked[0]);
     if (moved) continue;
+    if (accounts.some(account => !account)) return [];
     return pools.map(({pool, held}, place) => {
       const exponent = [source.record.depth, source.record.hopDepth][place];
       // bit 0 of the flags says for the first pool, bit 1 for the hop, that the quote is the pool's first token

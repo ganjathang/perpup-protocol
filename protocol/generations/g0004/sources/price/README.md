@@ -112,7 +112,7 @@ each pool's depth now beside its minimum (`depthsOf`). The minimum says nothing 
 stays.
 
 At the edge of a DLMM bin array the neighbour stands in another array and only the active bin counts. A look can then be
-refused for a minimum that the two bins would pass, and it waits there until the price leaves that bin.
+refused for a minimum that the two bins would pass, until the active bin holds enough again or the price leaves it.
 
 ## What a consumer gets
 
@@ -133,6 +133,12 @@ published price, and it moves with any change of a pool inside one transaction. 
 look. A Pyth source has 0 in gap, look, look price, reserves and shares.
 
 No size rule and no loss limit is in this program.
+
+## Reading a price without the program
+
+`client/instructions/pool-price.mjs` gives from the accounts of one read what a look would store (`poolPrice`), with each
+pool's depth or the reason why there is no price, and says which pools make a source (`routeAllowed`). The harness holds
+it to the stored prices of the recorded pools, to the unit (`harness/tests/price/client.rs`).
 
 ## Raydium AMM v4, as read here
 

@@ -26,7 +26,7 @@ const POOL = {
   [VENUE.meteoraDlmm]: {size: 904, coinVault: 152, pcVault: 184, lpMint: null},
 };
 
-const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+export const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 /** The program that owns a venue's pools, and the first eight bytes of one; a Raydium AMM v4 pool has none. */
 const IDENTITY = {
   [VENUE.raydiumV4]: {owner: '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8'},
@@ -103,7 +103,7 @@ const starts = (data, discriminator) => !discriminator || data.subarray(0, 8).to
 
 /** Throws unless the pool is its venue's and each account that the depth is read from is the one of this pool, as the
  * program asks: nothing is computed from an account that a look would refuse for what it is. */
-function checkHeld(pool, held) {
+export function checkHeld(pool, held) {
   const {address, venue, owner, data} = pool;
   const identity = IDENTITY[venue];
   if (!identity || owner !== identity.owner || !poolAccounts(pool) || !starts(data, identity.discriminator)) {
@@ -123,9 +123,10 @@ function checkHeld(pool, held) {
   }
   if (venue === VENUE.whirlpool) return;
   for (const [side, vault] of held.entries()) {
-    const long = vault.data.length > 165 && vault.data[165] === 2;
+    const long = vault.owner === TOKEN_2022 && vault.data.length > 165 && vault.data[165] === 2;
     if (vault.address !== poolAccounts(pool)[side + 1]
       || !(vault.owner === TOKEN_PROGRAM || (vault.owner === TOKEN_2022 && venue !== VENUE.raydiumV4))
+      || (venue === VENUE.raydiumCpmm && vault.owner !== unpack('key', data, 232 + 32 * side))
       || !(vault.data.length === 165 || long) || vault.data[108] !== 1
       || unpack('key', vault.data, 0) !== unpack('key', data, MINTS[venue][side])) {
       wrong(side ? 'the second vault' : 'the first vault');
@@ -135,7 +136,7 @@ function checkHeld(pool, held) {
 
 /** What the bin in `place` of the array holds of the first token, or else of the second, for a swap: its liquidity and, in
  * a pool that takes limit orders, those of that side that are open or filled and still there. */
-function binAmount(pool, array, place, first) {
+export function binAmounts(pool, array, place, first) {
   const at = 56 + place * 144;
   const kind = pool[35];
   const orders = kind === 2 || (kind === 0 && [264, 408].every(from => pool.subarray(from, from + 32).every(b => !b)));
@@ -165,7 +166,7 @@ export function quoteDepth(pool, quoteFirst, held) {
     const [{data: array}] = held;
     const {offset} = activeBin(data);
     // the side above holds the first token, the side below the second, and the neighbour only within this array
-    const amountAt = place => binAmount(data, array, place, quoteFirst);
+    const amountAt = place => binAmounts(data, array, place, quoteFirst);
     const next = quoteFirst ? offset + 1 : offset - 1;
     const sum = amountAt(offset) + (next >= 0 && next < 70 ? amountAt(next) : 0n);
     return sum < 1n << 64n ? sum : (1n << 64n) - 1n;
@@ -188,7 +189,7 @@ export function proposedDepth(depth) {
 }
 
 /** Where each venue's pool names its two tokens' mints, in its order. */
-const MINTS = {[VENUE.raydiumV4]: [400, 432], [VENUE.raydiumCpmm]: [168, 200], [VENUE.whirlpool]: [101, 181],
+export const MINTS = {[VENUE.raydiumV4]: [400, 432], [VENUE.raydiumCpmm]: [168, 200], [VENUE.whirlpool]: [101, 181],
   [VENUE.pumpSwap]: [43, 75], [VENUE.meteoraDlmm]: [88, 120]};
 /** The quote mints that the program compiles in. */
 export const QUOTE_MINTS = {usdc: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', wsol: 'So11111111111111111111111111111111111111112'};

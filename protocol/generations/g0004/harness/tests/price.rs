@@ -9,6 +9,7 @@ mod price {
     mod lean;
     pub mod world;
     mod arithmetic;
+    mod client;
     mod cpmm;
     mod identity;
     mod history;
