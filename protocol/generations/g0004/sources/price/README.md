@@ -106,6 +106,11 @@ price, and it is no promise that the money stays: providers can withdraw it.
 | Meteora DLMM | what the active bin and its neighbour on the quote's side hold of the quote for a swap, limit orders included: the bin above for the first token, below for the second. Further bins are not counted, so it is small beside the reserves of other venues |
 | Orca Whirlpool, Raydium CLMM | what the active liquidity gives at the current price, `liquidity x root` or `liquidity / root` (the virtual quote), compared with the minimum exactly, neither rounded mantissas nor a division. Never the vaults, which hold positions that are not active and uncollected fees. A position one tick spacing wide holds a small part of it |
 
+The program compares a figure: the amount itself where the depth is an amount that it reads, a power of two never above
+it for the first token of a Whirlpool or a CLMM pool (exactly the amount's own power of two) and for the one range of a
+DAMM v2 pool (at times one power lower). `quoteDepth` and the `depth` of `poolPrice` are that figure, so a minimum is met
+exactly where they reach it; what stands there is `quoteAmount`.
+
 The client proposes a quarter of today's depth, rounded down to a power of two (`quoteDepth`, `proposedDepth`), for
 every minimum that the opener leaves out; 0 is taken only when the opener names it, so where no positive minimum can be
 proposed it stops and asks. `status` and a refused `price` show

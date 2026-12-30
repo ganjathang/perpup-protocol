@@ -35,6 +35,15 @@ fn of_pool(w: &World, p: &Pool) -> Value {
 
 /// What `poolPrice` says of these pools: the price, or `None` with its reason.
 fn client(w: &World, base: Address, pool: &Pool, hop: Option<&Pool>, unit: i8) -> Result<u64, String> {
+    let found = said(w, base, pool, hop, unit);
+    match found["price"].as_str() {
+        Some(price) => Ok(price.parse().unwrap()),
+        None => Err(found["reason"].as_str().unwrap().to_string()),
+    }
+}
+
+/// All that `poolPrice` says of these pools.
+fn said(w: &World, base: Address, pool: &Pool, hop: Option<&Pool>, unit: i8) -> Value {
     let input = json!({
         "baseMint": account(w, base), "pool": of_pool(w, pool), "hop": hop.map(|h| of_pool(w, h)),
         "config": w.svm.get_account(&PUMP_CONFIG).map(|_| account(w, PUMP_CONFIG)),
@@ -47,7 +56,7 @@ fn client(w: &World, base: Address, pool: &Pool, hop: Option<&Pool>, unit: i8) -
           ? Object.fromEntries(Object.entries(of).map(([k, v]) => [k, k === 'data' ? Buffer.from(v, 'hex') : parse(v)])) : of;
         const request = parse(JSON.parse(readFileSync(0, 'utf8')));
         const found = poolPrice({...request, hop: request.hop ?? undefined});
-        console.log(JSON.stringify({price: found.price?.toString() ?? null, reason: found.reason}));
+        console.log(JSON.stringify(found, (_, v) => typeof v === 'bigint' ? v.toString() : v));
     "#;
     let mut child = std::process::Command::new("node").args(["--input-type=module", "-e", script])
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../client"))
@@ -56,11 +65,7 @@ fn client(w: &World, base: Address, pool: &Pool, hop: Option<&Pool>, unit: i8) -
     std::io::Write::write_all(&mut child.stdin.take().unwrap(), input.to_string().as_bytes()).unwrap();
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
-    match found["price"].as_str() {
-        Some(price) => Ok(price.parse().unwrap()),
-        None => Err(found["reason"].as_str().unwrap().to_string()),
-    }
+    serde_json::from_slice(&out.stdout).unwrap()
 }
 
 /// The token of a pool that is not `quote`.
@@ -329,6 +334,143 @@ fn the_client_and_the_program_agree_at_the_ends_of_a_damm_range() {
             }
         }
         w.svm = before;
+    }
+}
+
+/// Puts `q` raw units of each token where the depth of a pool is read from, at a price of one raw unit for one where the
+/// pool stores its price.
+fn holds(w: &mut World, p: &Pool, q: u64) {
+    let wide = |data: &mut [u8], at: usize, value: u128| data[at..at + 16].copy_from_slice(&value.to_le_bytes());
+    let owed: &[usize] = match p.venue {
+        V4 => &[192, 200],
+        RAYDIUM_CPMM => &[341, 349, 357, 365, 397, 405],
+        PUMP_SWAP => &[245, 253, 271, 279],
+        _ => &[],
+    };
+    match p.venue {
+        V4 | RAYDIUM_CPMM | PUMP_SWAP => {
+            w.change(p.pool, |a| owed.iter().for_each(|&at| set(&mut a.data, at, 0)));
+            for vault in [p.coin_vault, p.pc_vault] {
+                w.change(vault, |a| set(&mut a.data, 64, q));
+            }
+        }
+        ORCA_WHIRLPOOL | RAYDIUM_CLMM => {
+            let (liquidity, root) = if p.venue == ORCA_WHIRLPOOL { (49, 65) } else { (237, 253) };
+            w.change(p.pool, |a| {
+                wide(&mut a.data, liquidity, q.into());
+                wide(&mut a.data, root, 1 << 64);
+            });
+        }
+        METEORA_DLMM => {
+            let here = dlmm::place(dlmm::active(w, p));
+            w.change(p.lp_mint, |a| {
+                for place in 0..70 {
+                    let at = 56 + 144 * place;
+                    a.data[at..at + 16].fill(0);
+                    a.data[at + 112..at + 144].fill(0);
+                }
+                set(&mut a.data, here, q);
+                set(&mut a.data, here + 8, q);
+                wide(&mut a.data, here + 16, 1 << 64);
+            });
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// A DAMM v2 pool at the root `2^64` with this liquidity and range, in the fee mode `mode`, keeping `kept` of each token.
+fn ranged(w: &mut World, p: &Pool, mode: u8, liquidity: u128, low: u128, high: u128, kept: u64) {
+    w.change(p.pool, |a| {
+        a.data[484] = mode;
+        set(&mut a.data, 680, kept);
+        set(&mut a.data, 688, kept);
+        for (at, value) in [(360, liquidity), (424, low), (456, 1 << 64), (440, high)] {
+            a.data[at..at + 16].copy_from_slice(&value.to_le_bytes());
+        }
+    });
+}
+
+/// Where the program takes a minimum, the client's depth reaches it, and nowhere else: at the threshold, one unit below and
+/// above it, and one power of two above the depth. Returns the client's depth and amount.
+fn depth_is_the_programs(w: &mut World, name: &str, pool: &Pool, k: u8) -> (u64, u128) {
+    let base = base_of(pool, USDC);
+    let unit = [3, -3, 0, 6, -6, 9, -9].into_iter().find(|&unit| {
+        let before = w.svm.clone();
+        let taken = w.init(pool, unit, WORKING).is_ok();
+        w.svm = before;
+        taken
+    }).unwrap_or_else(|| panic!("{name}: no unit"));
+    let found = said(w, base, pool, None, unit);
+    let number = |field: &str| -> u128 {
+        found[field].as_str().unwrap_or_else(|| panic!("{name}: {found}")).parse().unwrap()
+    };
+    let depth = number("depth") as u64;
+    let own = depth.checked_ilog2().unwrap_or(0) as u8;
+    for k in [k, own, (own + 1).min(63)] {
+        let before = w.svm.clone();
+        let taken = w.init_deep(pool, None, unit, (k, 0)).is_ok();
+        w.svm = before;
+        assert_eq!(taken, depth >= 1 << k, "{name}: 2^{k}, the client's depth {depth}");
+    }
+    (depth, number("quoteAmount"))
+}
+
+#[test]
+fn the_depth_that_the_client_gives_is_the_one_that_the_program_compares() {
+    let kinds: [(&str, fn(&mut World) -> Pool); 7] = [
+        ("v4", |w| w.real("solusdc")), ("cpmm", |w| w.real_cpmm("near")), ("whirlpool", |w| w.whirl("solusdc", SYSTEM)),
+        ("pumpswap", |w| w.pump("pumpusdc")), ("dlmm", |w| w.dlmm("trump")), ("clmm", |w| w.clmm("solusdc", SYSTEM)),
+        ("damm compounding", |w| w.damm("cred", SYSTEM)),
+    ];
+    const K: u8 = 20;
+    for (kind, load) in kinds {
+        for quote_first in [false, true] {
+            for q in [(1u64 << K) - 1, 1 << K, (1 << K) + 1] {
+                let mut w = World::new();
+                let mut pool = load(&mut w);
+                if quote_first {
+                    pool = reversed(&mut w, &pool);
+                }
+                if pool.venue == METEORA_DAMM {
+                    ranged(&mut w, &pool, 2, 1 << 90, 0, u128::MAX, q);
+                } else {
+                    holds(&mut w, &pool, q);
+                }
+                let name = format!("{kind}, quote first {quote_first}, {q}");
+                let (depth, amount) = depth_is_the_programs(&mut w, &name, &pool, K);
+                assert_eq!(amount, u128::from(q), "{name}");
+                // a power of two for the first token of a stored price, else the amount
+                let power = quote_first && matches!(pool.venue, ORCA_WHIRLPOOL | RAYDIUM_CLMM);
+                assert_eq!(depth, if power { 1 << q.ilog2() } else { q }, "{name}");
+            }
+        }
+    }
+
+    // the one range of a DAMM v2 pool: `(liquidity, lowest root, highest root)` around the root `2^64`
+    let at_the_threshold = u128::from(1u64 << K) << 64;
+    let ranges = [
+        ("one below", (u128::from((1u64 << K) - 1) << 64, 0, u128::MAX)),
+        ("at", (at_the_threshold, 0, u128::MAX)),
+        ("one above", (u128::from((1u64 << K) + 1) << 64, 0, u128::MAX)),
+        ("well above", (at_the_threshold * 3, 0, u128::MAX)),
+        ("liquidity 2^85, range 2^63 to 2^65", (1 << 85, 1 << 63, 1 << 65)),
+    ];
+    for (row, (liquidity, low, high)) in ranges {
+        for quote_first in [false, true] {
+            let mut w = World::new();
+            let mut pool = w.damm("cred", SYSTEM);
+            if quote_first {
+                pool = reversed(&mut w, &pool);
+            }
+            ranged(&mut w, &pool, 0, liquidity, low, high, 1 << 40);
+            let name = format!("damm range {row}, quote first {quote_first}");
+            let (depth, amount) = depth_is_the_programs(&mut w, &name, &pool, K);
+            assert!(depth.is_power_of_two() && u128::from(depth) <= amount && u128::from(depth) * 4 > amount, "{name}");
+            if row.starts_with("liquidity") {
+                // the amount of the first token is `2^20` and the figure half of it: a minimum of `2^20` is not met
+                assert_eq!((depth, amount), (1 << if quote_first { 19 } else { 20 }, 1 << K), "{name}");
+            }
+        }
     }
 }
 

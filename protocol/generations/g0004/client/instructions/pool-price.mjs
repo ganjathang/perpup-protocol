@@ -6,7 +6,7 @@
 import {TOKEN_PROGRAM} from '../addresses.mjs';
 import {unpack} from '../bytes.mjs';
 import {MINTS, PUMPSWAP_CONFIG, QUOTE_MINTS, STORED_ROOT, TOKEN_2022, VENUE, WHIRLPOOL_PROGRAM, activeBin, binAmounts,
-  checkHeld, checkLpMint, checkVaults, quoteDepth, rangeSellable} from './price.mjs';
+  checkHeld, checkLpMint, checkVaults, quoteAmount, quoteDepth, rangeFigures} from './price.mjs';
 
 const MIN_PRICE = 10_000n;
 const MAX_PRICE = 1_000_000_000_000n;
@@ -136,7 +136,7 @@ const SIDES = {
     if (data[480] > 1 || u64(data, 472) > (data[480] === 0 ? slot : time)) refuse('the pool is not open yet');
     const root = u128(data, 456);
     if (root <= u128(data, 424) || root >= u128(data, 440)) refuse('the price stands at an end of the pool\'s range');
-    if (u64(data, 680) === 0n || u64(data, 688) === 0n || (data[484] !== 2 && !rangeSellable(data))) {
+    if (u64(data, 680) === 0n || u64(data, 688) === 0n || (data[484] !== 2 && rangeFigures(data).includes(0n))) {
       refuse('a side of the pool is empty');
     }
     return storedRoot(pool);
@@ -180,14 +180,16 @@ function read(pool, quote, around) {
   }
   const quoteFirst = pairOf(pool)[0] === quote;
   let depth;
+  let amount;
   try {
     checkHeld(pool, held);
     if (STORED_ROOT[pool.venue]) checkVaults(pool, vaults);
     checkLpMint(pool, pool.lpMint);
     const sides = SIDES[pool.venue](pool, around);
     depth = quoteDepth(pool, quoteFirst, held);
+    amount = quoteAmount(pool, quoteFirst, held);
     const at = quoteFirst ? 0 : 1;
-    return {quote: sides[at], other: sides[1 - at], depth, reserve: quoteReserve(pool, at, sides)};
+    return {quote: sides[at], other: sides[1 - at], depth, amount, reserve: quoteReserve(pool, at, sides)};
   } catch (error) {
     if (error instanceof Unusable) throw error;
     return refuse(error.message);
@@ -244,7 +246,8 @@ function decimalsOfBase(mint, pool) {
 
 /**
  * The price of `baseMint` in USDC millionths per `10^unit` whole tokens, the very number that a look of the program
- * stores for these pools, and the depth of each pool in raw units of its quote (`quoteDepth`).
+ * stores for these pools, and of each pool, in raw units of its quote, the depth that the program compares (`quoteDepth`)
+ * and the amount that stands there (`quoteAmount`).
  *
  * All accounts are of one read. `baseMint`, `config` and the accounts of a pool are `{address, owner, data}`. `pool` and
  * `hop` are `{address, venue, owner, data}` with `vaults` (the two, of every pool but a DLMM pool), `lpMint` (of an AMM
@@ -252,8 +255,9 @@ function decimalsOfBase(mint, pool) {
  * opened, `oracle` (of a Whirlpool with adaptive fees). `config` is PumpSwap's, for one of its pools. `time` and `slot`
  * are the cluster's at that read.
  *
- * Gives `{price, depth, hopDepth, reason: null}`, or `{price: null, reason}` where the program would take no price. A
- * least depth of a price account is not looked at here: compare it with the depths.
+ * Gives `{price, depth, hopDepth, quoteAmount, hopQuoteAmount, reason: null}`, or `{price: null, reason}` where the program
+ * would take no price. A least depth of a price account is not looked at here: compare it with `depth` and `hopDepth`,
+ * never with the amounts.
  */
 export function poolPrice({baseMint, pool, hop, config, unit, time, slot}) {
   try {
@@ -276,7 +280,8 @@ export function poolPrice({baseMint, pool, hop, config, unit, time, slot}) {
       if (first.reserve * second.quote / second.other >= WORD) refuse('the reserve is too large to be stated in USDC');
     }
     if (price < MIN_PRICE || price > MAX_PRICE) refuse('the price is outside the range that is published: another unit');
-    return {price, depth: first.depth, hopDepth: second?.depth, reason: null};
+    return {price, depth: first.depth, hopDepth: second?.depth, quoteAmount: first.amount, hopQuoteAmount: second?.amount,
+      reason: null};
   } catch (error) {
     if (!(error instanceof Unusable)) throw error;
     return {price: null, reason: error.message};

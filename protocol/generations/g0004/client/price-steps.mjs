@@ -10,7 +10,7 @@ import {ADAPTER_SIZE, readAdapter} from './adapter-accounts.mjs';
 import {oracleAuthorityAddress} from './addresses.mjs';
 import {recordPrice} from './instructions/adapter.mjs';
 import * as lp from './instructions/lp.mjs';
-import {binArrayAddress, depthAccounts, poolAccounts, quoteDepth, VENUE, refreshPrice, refreshPyth} from './instructions/price.mjs';
+import {binArrayAddress, depthAccounts, poolAccounts, quoteAmount, quoteDepth, VENUE, refreshPrice, refreshPyth} from './instructions/price.mjs';
 import {fields} from './records.mjs';
 
 const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
@@ -49,8 +49,9 @@ export async function priceSource(node, key) {
 }
 
 /**
- * For each pool of the price account at `key`: the quote at its price now and the least that the account asks, both in
- * raw units of the pool's quote, the least 0n for none. Empty for a Pyth source and where the account or a pool cannot be
+ * For each pool of the price account at `key`: the depth that the program compares now (`depth`), the quote that stands there
+ * (`amount`, which can be more) and the least that the account asks, all in raw units of the pool's quote, the least 0n
+ * for none. Empty for a Pyth source and where the account or a pool cannot be
  * read.
  */
 export async function depthsOf(node, key) {
@@ -76,7 +77,8 @@ export async function depthsOf(node, key) {
     return pools.map(({pool, held}, place) => {
       const exponent = [source.record.depth, source.record.hopDepth][place];
       // bit 0 of the flags says for the first pool, bit 1 for the hop, that the quote is the pool's first token
-      return {pool: pool.address, depth: quoteDepth(pool, (source.record.flags >> place & 1) === 1, held),
+      const quoteFirst = (source.record.flags >> place & 1) === 1;
+      return {pool: pool.address, depth: quoteDepth(pool, quoteFirst, held), amount: quoteAmount(pool, quoteFirst, held),
         minimum: exponent ? 1n << BigInt(exponent) : 0n};
     });
   }

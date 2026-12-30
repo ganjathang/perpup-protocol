@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {rangeAmounts, rangeSellable, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
+import {quoteAmount, rangeAmounts, rangeFigures, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
   refreshPrice} from './instructions/price.mjs';
 import {poolPrice, routeAllowed} from './instructions/pool-price.mjs';
 import {depthsOf, priceSource} from './price-steps.mjs';
@@ -119,7 +119,8 @@ test('the depth is the quote at the price: what a reserve pool holds, or a Whirl
   const wide = at => whirl.readBigUInt64LE(at) + (whirl.readBigUInt64LE(at + 8) << 64n);
   const sol = {...account('whirl.solusdc'), venue: VENUE.whirlpool};
   assert.equal(quoteDepth(sol, false, []), (wide(49) * wide(65)) >> 64n);
-  assert.equal(quoteDepth(sol, true, []), (wide(49) << 64n) / wide(65));
+  assert.equal(quoteAmount(sol, true, []), (wide(49) << 64n) / wide(65));
+  assert.equal(quoteDepth(sol, true, []), 1n << BigInt(((wide(49) << 64n) / wide(65)).toString(2).length - 1));
 });
 
 test('the proposed minimum is the largest power of two within a quarter of the depth', () => {
@@ -169,6 +170,7 @@ test('a price account\'s two minima stand beside the depth its pools have now', 
   const found = await depthsOf({load: async keys => keys.map(key => byKey.get(key))}, PRICE);
   const depth = quoteDepth(pump('pumpusdc'), false, pumpVaults('pumpusdc'));
   assert.deepEqual(found.map(of => [of.depth, of.minimum]), [[depth, 1n << 20n], [depth, 1n << 63n]]);
+  assert.deepEqual(found.map(of => of.amount), [depth, depth]);
 });
 
 test('a collection of fees between two reads changes no depth that is shown', async () => {
@@ -398,7 +400,8 @@ test('a DAMM v2 pool is priced from its stored root inside its range and gives w
   const at = name => fixtures[`dammv2.cred${name}`].address;
   assert.deepEqual(poolAccounts(pool), [at(''), at('.vaultA'), at('.vaultB'), null]);
   const wide = from => pool.data.readBigUInt64LE(from) + (pool.data.readBigUInt64LE(from + 8) << 64n);
-  assert.equal(quoteDepth(pool, false, []), wide(360) * (wide(456) - wide(424)) >> 128n);
+  assert.equal(quoteAmount(pool, false, []), wide(360) * (wide(456) - wide(424)) >> 128n);
+  assert.equal(quoteDepth(pool, false, []), rangeFigures(pool.data)[1]);
   const vaults = ['.vaultA', '.vaultB'].map(side => account(`dammv2.cred${side}`));
   const request = {baseMint: account('dammv2.cred.mintA'), pool: {...pool, vaults}, unit: 3, time: 1_800_000_000,
     slot: 460_000_000};
@@ -443,7 +446,9 @@ test('what can be sold out of a DAMM v2 range is what Meteora\'s SDK calculates,
       }
       const amounts = [sdkAmountA(root, to, liquidity), sdkAmountB(from, root, liquidity)];
       assert.deepEqual(rangeAmounts(changed), amounts, name);
-      assert.equal(rangeSellable(changed), amounts.every(amount => amount > 0n), name);
+      const figures = rangeFigures(changed);
+      assert.ok(figures.every((figure, side) => figure <= amounts[side]), name);
+      assert.equal(figures.every(figure => figure > 0n), amounts.every(amount => amount > 0n), name);
     }
   }
   const {data} = account('dammv2.edge');

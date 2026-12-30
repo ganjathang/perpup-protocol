@@ -187,41 +187,52 @@ export function rangeAmounts(data) {
   return [liquidity * (high - root) / (root * high), liquidity * (root - low) >> 128n];
 }
 
-/** Whether the program finds something to sell on both sides of that range: its bound from the leading 64 bits of each
- * number (`rangeDepths`) is at least 1, which an amount of almost exactly 1 may miss. */
-export function rangeSellable(data) {
+/** `widened` of the program: the number of bits of a value and its leading 64. */
+function wide(value) {
+  const length = value.toString(2).length;
+  return {length, top: length >= 64 ? value >> BigInt(length - 64) : value << BigInt(64 - length)};
+}
+
+/** The largest number of one word. A figure of one bit is `2^63` at most. */
+const LARGEST = (1n << 64n) - 1n;
+
+/** The power of two that the program takes for a quotient of `x * 2^over` by `y * 2^under` (`quotientDepth`): never above
+ * it, 0 below 1, `2^63` at most. */
+function powerBelow(x, y, over, under) {
+  const [a, b] = [wide(x), wide(y)];
+  const exponent = a.length + over - (b.length + under + (a.top < b.top ? 1 : 0));
+  return exponent < 0 ? 0n : 1n << BigInt(Math.min(exponent, 63));
+}
+
+/** The two figures that the program compares for the one range of a DAMM v2 pool (`rangeDepths`), of token A and of token
+ * B: each from the leading 64 bits of each number, never above the amount and at times half of the power of two below
+ * it. Both are 0 where the root does not stand inside the range. */
+export function rangeFigures(data) {
   const [liquidity, root, low, high] = rangeOf(data);
-  const wide = value => {
-    const length = value.toString(2).length;
-    return {length, top: length >= 64 ? value >> BigInt(length - 64) : value << BigInt(64 - length)};
-  };
+  if (liquidity === 0n || root <= low || root >= high) return [0n, 0n];
   const [l, s, m, down, up] = [liquidity, root, high, root - low, high - root].map(wide);
-  const atLeastOne = (x, y, over, under) => {
-    const [a, b] = [wide(x), wide(y)];
-    return a.length + over >= b.length + under + (a.top < b.top ? 1 : 0);
-  };
-  return atLeastOne((l.top * up.top >> 64n) >> 1n, ((s.top * m.top >> 64n) >> 1n) + 3n, l.length + up.length,
-    s.length + m.length) && atLeastOne(l.top * down.top >> 64n, 1n, l.length + down.length, 192);
+  return [powerBelow((l.top * up.top >> 64n) >> 1n, ((s.top * m.top >> 64n) >> 1n) + 3n, l.length + up.length,
+    s.length + m.length), powerBelow(l.top * down.top >> 64n, 1n, l.length + down.length, 192)];
 }
 
 /**
- * The quote that stands at a pool's price now, in raw units, as the program measures it: what a pool with reserves holds
- * of the quote for itself, what the active liquidity of a Whirlpool or a CLMM pool gives at the current price, never its vaults, the amount that
- * a compounding DAMM v2 pool keeps of it, what can
- * be sold out of the one range of another (`rangeAmounts`), and what the
+ * The quote that stands at a pool's price now, in raw units: what a pool with reserves holds of the quote for itself,
+ * what the active liquidity of a Whirlpool or a CLMM pool gives at the current price, never its vaults, the amount that a
+ * compounding DAMM v2 pool keeps of it, what can be sold out of the one range of another (`rangeAmounts`), and what the
  * active bin of a DLMM pool and its neighbour on the quote's side hold of it. It is not what it costs to move the price,
- * and it can be withdrawn. `quoteFirst` says that the quote is the pool's first token. `pool` is `{address, venue, owner,
- * data}` and `held` the accounts that the depth is read from, `depthAccounts`, each `{address, owner, data}`; an account
- * that is not this pool's is refused.
+ * and it can be withdrawn. To compare with a least depth take `quoteDepth`, not this: the program compares a figure that
+ * can be lower. `quoteFirst` says that the quote is the pool's first token. `pool` is `{address, venue, owner, data}` and
+ * `held` the accounts that the depth is read from, `depthAccounts`, each `{address, owner, data}`; an account that is not
+ * this pool's is refused.
  */
-export function quoteDepth(pool, quoteFirst, held) {
+export function quoteAmount(pool, quoteFirst, held) {
   checkHeld(pool, held);
   const {venue, data} = pool;
   const word = at => data.readBigUInt64LE(at);
   if (venue === VENUE.meteoraDamm) {
     if (data[484] === 2) return word(quoteFirst ? 680 : 688);
     const amount = rangeAmounts(data)[quoteFirst ? 0 : 1];
-    return amount < 1n << 64n ? amount : (1n << 64n) - 1n;
+    return amount > 0n ? amount : 0n;
   }
   if (STORED_ROOT[venue]) {
     const at = STORED_ROOT[venue];
@@ -236,7 +247,7 @@ export function quoteDepth(pool, quoteFirst, held) {
     const amountAt = place => binAmounts(data, array, place, quoteFirst);
     const next = quoteFirst ? offset + 1 : offset - 1;
     const sum = amountAt(offset) + (next >= 0 && next < 70 ? amountAt(next) : 0n);
-    return sum < 1n << 64n ? sum : (1n << 64n) - 1n;
+    return sum < LARGEST ? sum : LARGEST;
   }
   const amount = held[quoteFirst ? 0 : 1].data.readBigUInt64LE(64);
   if (venue === VENUE.raydiumV4) return amount - word(quoteFirst ? 192 : 200);
@@ -246,6 +257,24 @@ export function quoteDepth(pool, quoteFirst, held) {
   }
   if (venue === VENUE.pumpSwap) return quoteFirst ? amount : amount - word(271) - word(279);
   throw new Error(`no venue ${venue}`);
+}
+
+/**
+ * The depth that the program compares with a least depth, `quoteAmount` measured as it measures it: a minimum of `2^k` is
+ * met exactly where this is at least `2^k`. It is the amount itself for a pool with reserves, a DLMM pool, a compounding
+ * DAMM v2 pool and the second token of a Whirlpool or a CLMM pool; a power of two not above the amount for the first
+ * token of those and for the one range of a DAMM v2 pool (`rangeFigures`). One word at most.
+ */
+export function quoteDepth(pool, quoteFirst, held) {
+  checkHeld(pool, held);
+  const {venue, data} = pool;
+  if (venue === VENUE.meteoraDamm && data[484] !== 2) return rangeFigures(data)[quoteFirst ? 0 : 1];
+  const amount = quoteAmount(pool, quoteFirst, held);
+  if (STORED_ROOT[venue] && venue !== VENUE.meteoraDamm && quoteFirst) {
+    // the length of the quotient gives its power of two exactly
+    return amount === 0n ? 0n : 1n << BigInt(Math.min(amount.toString(2).length - 1, 63));
+  }
+  return amount < LARGEST ? amount : LARGEST;
 }
 
 /** The exponent of the least depth that is proposed: the largest power of two within a quarter of today's depth, or 0 for
