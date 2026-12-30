@@ -51,12 +51,21 @@ fn said(w: &World, base: Address, pool: &Pool, hop: Option<&Pool>, unit: i8) -> 
     });
     let script = r#"
         const {readFileSync} = await import('node:fs');
-        const {poolPrice} = await import(`${process.argv[1]}/instructions/pool-price.mjs`);
+        const {poolPrice, routeAllowed} = await import(`${process.argv[1]}/instructions/pool-price.mjs`);
+        const {initPrice} = await import(`${process.argv[1]}/instructions/price.mjs`);
         const parse = of => Array.isArray(of) ? of.map(parse) : of && typeof of === 'object'
           ? Object.fromEntries(Object.entries(of).map(([k, v]) => [k, k === 'data' ? Buffer.from(v, 'hex') : parse(v)])) : of;
         const request = parse(JSON.parse(readFileSync(0, 'utf8')));
         const found = poolPrice({...request, hop: request.hop ?? undefined});
-        console.log(JSON.stringify(found, (_, v) => typeof v === 'bigint' ? v.toString() : v));
+        const at = 'SysvarRent111111111111111111111111111111111';
+        let built = true;
+        try {
+          initPrice({priceProgram: at, price: 'SysvarC1ock11111111111111111111111111111111', pool: request.pool,
+            hop: request.hop ?? undefined, baseMint: request.baseMint.address, unit: request.unit,
+            sampling: {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5, confCapBps: 500}});
+        } catch { built = false; }
+        const allowed = routeAllowed(request.pool, request.hop ?? undefined);
+        console.log(JSON.stringify({...found, allowed, built}, (_, v) => typeof v === 'bigint' ? v.toString() : v));
     "#;
     let mut child = std::process::Command::new("node").args(["--input-type=module", "-e", script])
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../client"))
@@ -527,7 +536,7 @@ fn the_client_takes_the_routes_that_the_program_takes() {
     let hops = [
         ("v4", w.real("solusdc")), ("cpmm", w.cpmm((WSOL, 9), (USDC, 6), Reserves::of(1_000_000_000_000, 100_000_000_000))),
         ("whirlpool", w.whirl("solusdc", SYSTEM)), ("dlmm", w.dlmm("solusdc")), ("clmm", w.clmm("solusdc", SYSTEM)),
-        ("damm", w.damm("sol", SYSTEM)),
+        ("damm", w.damm("sol", SYSTEM)), ("pumpswap", w.pump("pumpusdc")),
     ];
     for (name, first) in &firsts {
         // BONK is so cheap that a larger unit fits it
@@ -537,9 +546,14 @@ fn the_client_takes_the_routes_that_the_program_takes() {
             // the second pool is one of the three listed ones
             let listed = ["v4", "whirlpool", "clmm"].contains(hop_name);
             assert_eq!(taken, listed && (*name != "pumpswap" || *hop_name == "whirlpool"), "{name} through {hop_name}");
+            // the one route predicate of the client, which the start of a price account asks too
+            let found = said(&w, base_of(first, WSOL), first, Some(hop), unit);
+            assert_eq!((&found["allowed"], &found["built"]), (&json!(taken), &json!(taken)), "{name} through {hop_name}");
         }
         // a pool against wSOL alone is no USDC price
         assert!(!agrees(&mut w, name, first, None, 3));
+        let found = said(&w, base_of(first, USDC), first, None, 3);
+        assert_eq!((&found["allowed"], &found["built"]), (&json!(false), &json!(false)), "{name} alone");
     }
     // SOL is not priced through SOL, nor USDC; the second pool is SOL against USDC
     for (name, hop) in &hops {

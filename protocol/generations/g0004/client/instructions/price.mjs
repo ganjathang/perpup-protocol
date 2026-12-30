@@ -297,26 +297,47 @@ export function depthAccounts(pool) {
 export const HOP_POOLS = Object.fromEntries(Object.entries(ADDRESSES.hop).filter(([, pool]) => pool !== null)
   .map(([name, pool]) => [VENUE[name], pool]));
 
-/** `hop`, if `InitHop` takes it: the program takes no other second pool. */
-function listedHop(hop) {
-  if (hop && HOP_POOLS[hop.venue] !== hop.address) {
-    throw new Error(`${hop.address} is no wSOL / USDC pool that the price program takes; it takes ${Object.values(HOP_POOLS).join(', ')}`);
+/**
+ * Why the program does not take these pools `{address, venue, data}` as one source, or null where it does: alone a pool
+ * against USDC; with `hop` a pool against wSOL and then one of the listed wSOL / USDC pools. Neither USDC nor wSOL is
+ * priced by way of itself, and a PumpSwap pool goes with a Whirlpool only.
+ */
+export function routeRefusal(pool, hop) {
+  const {usdc, wsol} = QUOTE_MINTS;
+  const against = (of, quote) => {
+    const mints = MINTS[of.venue].map(at => unpack('key', of.data, at));
+    return mints.includes(quote) ? mints.find(mint => mint !== quote) : undefined;
+  };
+  if (!hop) return against(pool, usdc) === undefined ? 'a pool alone has to be against USDC' : null;
+  if (HOP_POOLS[hop.venue] !== hop.address) {
+    const listed = Object.values(HOP_POOLS).join(', ') || 'none on this cluster';
+    return `the second pool is none of the listed wSOL / USDC pools (${listed})`;
   }
-  return hop;
+  const base = against(pool, wsol);
+  if (base === undefined || base === usdc) return 'the first pool of a hop has to be against wSOL, and not the SOL / USDC pair';
+  if (against(hop, wsol) !== usdc) return 'the second pool is no wSOL / USDC pool';
+  if (pool.venue === VENUE.pumpSwap && hop.venue !== VENUE.whirlpool) return 'a PumpSwap pool goes with a Whirlpool only';
+  return null;
 }
 
 /**
  * `Init` of one pool against USDC, or with `hop` (wSOL / USDC) `InitHop`. `price` is a new account of 304 bytes owned
  * by the program, and signs. `sampling` is fixed for good. No least depth is set: the program takes 0 only.
  */
-export const initPrice = ({priceProgram, price, pool, hop, baseMint, unit, sampling}) => ({
-  programId: priceProgram,
-  keys: [payer(price), ...sources(priceProgram, pool, listedHop(hop), true), readonly(baseMint)],
-  data: pack(['u8', hop ? PRICE_OP.initHop : PRICE_OP.init], ['i8', unit], ['u8', pool.venue], ['u8', hop?.venue ?? 0],
-    ['bytes:4', [0, 0, 0, 0]],
-    ...['restSlots', 'restSeconds', 'gapSlots', 'capBps', 'nMin', 'nInit', 'confFloorBps', 'confCapBps']
-      .map(name => ['u16', sampling[name]])),
-});
+export function initPrice({priceProgram, price, pool, hop, baseMint, unit, sampling}) {
+  // the accounts first: data that are no pool of the venue name no mints
+  const places = sources(priceProgram, pool, hop, true);
+  const refused = routeRefusal(pool, hop);
+  if (refused) throw new Error(refused);
+  return {
+    programId: priceProgram,
+    keys: [payer(price), ...places, readonly(baseMint)],
+    data: pack(['u8', hop ? PRICE_OP.initHop : PRICE_OP.init], ['i8', unit], ['u8', pool.venue], ['u8', hop?.venue ?? 0],
+      ['bytes:4', [0, 0, 0, 0]],
+      ...['restSlots', 'restSeconds', 'gapSlots', 'capBps', 'nMin', 'nInit', 'confFloorBps', 'confCapBps']
+        .map(name => ['u16', sampling[name]])),
+  };
+}
 
 /** `Refresh` of one pool, or with `hop` `RefreshHop`. Anyone may send it. */
 export const refreshPrice = ({priceProgram, price, pool, hop}) => ({

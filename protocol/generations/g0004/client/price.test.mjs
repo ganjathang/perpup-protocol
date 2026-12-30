@@ -40,8 +40,11 @@ test('Init takes the venues in bytes 2 and 3 and the pools in order', () => {
   assert.deepEqual(keys(one), [PRICE, ...poolAccounts(near), PROGRAM, base]);
   assert.equal(one.data.toString('hex'), '00ff0100000000001000040096003200' + '04005a000500f401');
   assert.deepEqual([one.keys[0].isSigner, one.keys[0].isWritable], [true, true]);
-  const two = initPrice({priceProgram: PROGRAM, price: PRICE, pool: near, hop: solUsdc, baseMint: base, unit: 0, sampling});
-  assert.deepEqual(keys(two), [PRICE, ...poolAccounts(near), ...poolAccounts(solUsdc), PROGRAM, base]);
+  const useless = pool('useless', VENUE.raydiumCpmm);
+  const two = initPrice({priceProgram: PROGRAM, price: PRICE, pool: useless, hop: solUsdc,
+    baseMint: fixtures['useless.mintCoin'].address, unit: 0, sampling});
+  assert.deepEqual(keys(two), [PRICE, ...poolAccounts(useless), ...poolAccounts(solUsdc), PROGRAM,
+    fixtures['useless.mintCoin'].address]);
   assert.equal(two.data.subarray(0, 8).toString('hex'), '0100010000000000');
   assert.throws(() => initPrice({priceProgram: PROGRAM, price: PRICE, pool: {...near, venue: 0}, baseMint: base, unit: 0, sampling}),
     /is no pool of venue 0/);
@@ -54,7 +57,7 @@ test('InitHop is built only for a listed wSOL / USDC pool', () => {
     [HOP_POOLS[VENUE.raydiumV4], fixtures['whirl.solusdc'].address, fixtures['clmm.solusdc'].address]);
   // the same pool at another address, and a listed address under another exchange
   for (const hop of [{...solUsdc, address: near.address}, {...solUsdc, venue: VENUE.whirlpool}]) {
-    assert.throws(() => initPrice({...request, hop}), /is no wSOL \/ USDC pool that the price program takes/);
+    assert.throws(() => initPrice({...request, hop}), /none of the listed wSOL \/ USDC pools|is no pool of venue 2/);
   }
 });
 

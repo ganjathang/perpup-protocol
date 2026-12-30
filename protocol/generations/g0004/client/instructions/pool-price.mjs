@@ -5,8 +5,9 @@
 // or a keeper does not copy the arithmetic. The harness holds it to the program's stored prices to the unit.
 import {TOKEN_PROGRAM} from '../addresses.mjs';
 import {unpack} from '../bytes.mjs';
-import {HOP_POOLS, MINTS, PUMPSWAP_CONFIG, QUOTE_MINTS, STORED_ROOT, TOKEN_2022, VENUE, WHIRLPOOL_PROGRAM, activeBin, binAmounts,
-  checkHeld, checkLpMint, checkVaults, quoteAmount, quoteDepth, rangeFigures} from './price.mjs';
+import {MINTS, PUMPSWAP_CONFIG, QUOTE_MINTS, STORED_ROOT, TOKEN_2022, VENUE, WHIRLPOOL_PROGRAM, activeBin, binAmounts,
+  checkHeld, checkLpMint, checkVaults, quoteAmount, quoteDepth, rangeFigures,
+  routeRefusal} from './price.mjs';
 
 const MIN_PRICE = 10_000n;
 const MAX_PRICE = 1_000_000_000_000n;
@@ -21,22 +22,9 @@ const pairOf = pool => MINTS[pool.venue].map(at => key(pool.data, at));
 class Unusable extends Error {}
 const refuse = reason => { throw new Unusable(reason); };
 
-/**
- * Whether the program takes these pools `{venue, data}` as one source: alone a pool against USDC, or with `hop` a pool
- * against wSOL and a wSOL / USDC pool. Neither USDC nor, through a hop, wSOL is priced by way of itself, and beside a
- * PumpSwap pool the other one is a Whirlpool.
- */
-export function routeAllowed(first, hop) {
-  const {usdc, wsol} = QUOTE_MINTS;
-  const against = (pool, quote) => {
-    const mints = pairOf(pool);
-    return mints.includes(quote) ? mints.find(mint => mint !== quote) : undefined;
-  };
-  if (!hop) return against(first, usdc) !== undefined;
-  const base = against(first, wsol);
-  const pumpFits = (one, other) => one.venue !== VENUE.pumpSwap || other.venue === VENUE.whirlpool;
-  return base !== undefined && base !== usdc && against(hop, wsol) === usdc && pumpFits(first, hop) && pumpFits(hop, first);
-}
+/** Whether the program takes these pools `{address, venue, data}` as one source (`routeRefusal`, which `initPrice` asks
+ * too). */
+export const routeAllowed = (first, hop) => routeRefusal(first, hop) === null;
 
 /** The zero bits above the highest one of a word that is not 0. */
 const lead = x => BigInt(64 - x.toString(2).length);
@@ -261,8 +249,8 @@ function decimalsOfBase(mint, pool) {
  */
 export function poolPrice({baseMint, pool, hop, config, unit, time, slot}) {
   try {
-    if (!routeAllowed(pool, hop)) refuse('these pools are no route to a USDC price');
-    if (hop && HOP_POOLS[hop.venue] !== hop.address) refuse('the second pool is none of the listed wSOL / USDC pools');
+    const refused = routeRefusal(pool, hop);
+    if (refused) refuse(refused);
     const quote = hop ? QUOTE_MINTS.wsol : QUOTE_MINTS.usdc;
     if (!pairOf(pool).includes(baseMint.address) || baseMint.address === quote) {
       refuse('the pool does not hold this token against its quote');
