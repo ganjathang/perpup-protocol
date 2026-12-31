@@ -20,7 +20,7 @@ function replay(tools = {}, args = ['A B', 'one two'], change = () => {}) {
   mkdirSync(bin);
   mkdirSync(nanoda);
   const git = (...rest) => {
-    const done = spawnSync('git', ['-C', nanoda, '-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...rest]);
+    const done = spawnSync('git', ['-C', nanoda, '-c', 'user.name=test', '-c', 'user.email=ganjathang@users.noreply.github.com', '-c', 'commit.gpgsign=false', ...rest]);
     assert.equal(done.status, 0, String(done.stderr));
     return done.stdout;
   };
