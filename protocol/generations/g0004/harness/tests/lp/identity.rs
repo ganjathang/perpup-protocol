@@ -167,8 +167,6 @@ fn a_valuation_after_the_market_is_gone_asks_for_the_portfolio() {
         let (mut world, p) = World::graduated_with(wrapper);
         world.wind_down(&p);
         world.resolve(&p, &[]);
-        world.trader("dana", 50 * USDC);
-        world.donate(&p, "dana", false, 2 * USDC);
         world.must(&[world.ix_settle_fees(&p)], &[]);
         world.close_market(&p);
         let paths = |world: &World, label: &str, ix: Instruction, signers: &[&Keypair]| {
@@ -179,9 +177,13 @@ fn a_valuation_after_the_market_is_gone_asks_for_the_portfolio() {
             }
         };
         if !holds {
-            // the changed build pays with an account that is no portfolio by its marker
-            let marker = other_accounts(&world, &p)[2].1.clone();
-            world.sim.set_constructed(p.portfolio, marker);
+            // The changed build takes shares against an account that is no portfolio by its marker: one that holds
+            // nothing, so nothing is paid and Core is not asked.
+            let mut empty = other_accounts(&world, &p)[2].1.clone();
+            for at in [pfl::CAPITAL, pfl::LOCKED] {
+                empty.data[at..at + 8].fill(0);
+            }
+            world.sim.set_constructed(p.portfolio, empty);
             let ix = world.ix_redeem_resolved(&p, "alice", world.held(&p, "alice"));
             let out = send(&mut world, &[&wallet("alice")], &[compute_limit(1_400_000), ix]);
             assert!(out.accepted, "closed_portfolio: {} from {}", out.error, out.program);
@@ -196,6 +198,9 @@ fn a_valuation_after_the_market_is_gone_asks_for_the_portfolio() {
             paths(&world, "RedeemResolved, the market gone", ix.clone(), &[&wallet(user)]);
             world.ok("RedeemResolved, the market gone", ix, &[&wallet(user)]);
         }
+        // what comes to the pool's account once no share exists is nobody's
+        world.trader("dana", 50 * USDC);
+        world.donate(&p, "dana", false, 2 * USDC);
         let ix = world.ix_recover_orphan(&p);
         paths(&world, "RecoverOrphan, the market gone", ix.clone(), &[]);
         world.ok("RecoverOrphan, the market gone", ix, &[]);
