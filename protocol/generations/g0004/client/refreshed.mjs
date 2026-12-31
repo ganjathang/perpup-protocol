@@ -5,7 +5,7 @@
 // is that of the state after the refresh, and a refusal is known before anything is signed.
 import {lineOf} from './lines.mjs';
 import {TOO_LARGE, fits} from './packet.mjs';
-import {priceSteps} from './price-steps.mjs';
+import {instructionsOf, looksOf, priceSteps} from './price-steps.mjs';
 import {present} from './reads.mjs';
 import {MARK_BEHIND} from './requests.mjs';
 
@@ -66,20 +66,20 @@ export const liquidation = (site, portfolio) => need(lineOf(site).liquidation,
 
 /** Whether Core would liquidate the portfolio now. */
 export const liquidates = async (site, node, wallet, portfolio) => Boolean(lineOf(site).liquidation)
-  && (await node.simulate([...(await pricesFor(site, node, wallet, [portfolio])).steps, liquidation(site, portfolio)], wallet,
+  && (await node.simulate([...instructionsOf((await pricesFor(site, node, wallet, [portfolio])).steps), liquidation(site, portfolio)], wallet,
     [portfolio.address])).code === null;
 
 /**
- * The price steps of the active markets in which the portfolios are refreshed, `{steps, old}` of `price-steps.mjs`; `own`
- * is the market the command is about. The released line has none.
+ * The price steps of the active markets in which the portfolios are refreshed, `{steps, looks, old}` of `price-steps.mjs`;
+ * `own` is the market the command is about, `also` a price account whose look is wanted. The released line has none.
  */
-export async function pricesFor(site, node, wallet, portfolios, own) {
+export async function pricesFor(site, node, wallet, portfolios, own, also) {
   const line = lineOf(site);
-  if (!line.priced) return {steps: [], old: null};
+  if (!line.priced) return {steps: [], looks: new Map(), old: null};
   const addresses = [...new Set(portfolios.flatMap(line.priced))];
   const accounts = await node.load(addresses);
   const markets = addresses.map((address, i) => ({address, ...line.readMarket(accounts[i], site.core)}));
-  return priceSteps(site, node, wallet, markets, own);
+  return priceSteps(site, node, wallet, markets, own, also);
 }
 
 /**
@@ -90,14 +90,15 @@ export async function pricesFor(site, node, wallet, portfolios, own) {
  * `oversized` says so where no other one passes.
  */
 export async function behindPrices(site, node, wallet, steps, rest, addresses = [], whole = rest, tables) {
-  const look = sourceSteps(site, steps);
+  const look = looksOf(steps);
   let first, oversized = false;
   for (const prefix of [steps, look, []].filter((prefix, i, all) => !i || prefix.length < all[i - 1].length)) {
-    if (!fits([...prefix, ...whole], wallet, 0, tables)) {
+    const ahead = instructionsOf(prefix);
+    if (!fits([...ahead, ...whole], wallet, 0, tables)) {
       oversized = true;
       continue;
     }
-    const tried = {prefix, ...await node.simulate([...prefix, ...rest], wallet, addresses, tables)};
+    const tried = {prefix, ...await node.simulate([...ahead, ...rest], wallet, addresses, tables)};
     if (tried.code === null) return tried;
     first ??= tried;
   }
@@ -108,35 +109,32 @@ export async function behindPrices(site, node, wallet, steps, rest, addresses = 
 export async function withPrices(site, node, wallet, steps, rest, old) {
   if (!steps.length && !old) return rest;
   const {prefix, code} = await behindPrices(site, node, wallet, steps, rest);
-  if (code === null) return [...prefix, ...rest];
+  if (code === null) return [...instructionsOf(prefix), ...rest];
   if (code === TOO_LARGE) throw refusal('the transaction does not fit in 1232 bytes');
   throw refusal(old ?? `the node refuses this now (${code}), with and without a new price`
     + (code === MARK_BEHIND ? ': the market has not taken the newest price of its source yet: send `price` first, then this again' : ''));
 }
-
-/** The step of the price's own source, the look or the copy of a publication, without the record and the crank. */
-export const sourceSteps = (site, steps) => steps.filter(ix => ix.programId !== site.adapterProgram && ix.programId !== site.wrapper);
 
 /**
  * The refusal of a refresh of the portfolios, or null and the accounts at `addresses` behind it, with the price steps that
  * went ahead of it. `after` comes behind the price steps and ahead of the refresh; `own` is the command's market. `prices`
  * are the steps of `pricesFor` where the caller has them.
  */
-export async function refreshed(site, node, wallet, portfolios, addresses, {own, after = [], prices} = {}) {
-  const {steps: all, old} = prices ?? await pricesFor(site, node, wallet, portfolios, own);
+export async function refreshed(site, node, wallet, portfolios, addresses, {own, also, after = [], prices} = {}) {
+  const {steps: all, looks = new Map(), old} = prices ?? await pricesFor(site, node, wallet, portfolios, own, also);
   const rest = [...after, ...portfolios.flatMap(portfolio => refresh(site, portfolio))];
   if (!all.length && !rest.length) {
     const accounts = await node.load(addresses);
     addresses.forEach((address, i) => present(accounts[i], `the account ${address}`));
-    return {code: null, accounts, steps: all, old};
+    return {code: null, accounts, steps: all, looks, old};
   }
   const {code, accounts, prefix: steps} = await behindPrices(site, node, wallet, all, rest, addresses);
-  if (code !== null) return {code, accounts: await node.load(addresses), steps: all, old};
+  if (code !== null) return {code, accounts: await node.load(addresses), steps: all, looks, old};
   // A simulation returns the data alone; the owner of an account is not changed by it.
   const before = await node.load(addresses);
   addresses.forEach((address, i) => present(before[i], `the account ${address}`));
   if (!addresses.every((_, i) => accounts[i])) throw new Error('the simulated state cannot be read, so no amount is told');
-  return {code, accounts: accounts.map((data, i) => ({owner: before[i].owner, data})), steps, old};
+  return {code, accounts: accounts.map((data, i) => ({owner: before[i].owner, data})), steps, looks, old};
 }
 
 /** A portfolio of the state behind a simulation: one that cannot be read is an error, never an empty one. */

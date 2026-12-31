@@ -60,7 +60,10 @@ export const reservedCeiling = (price, depth) =>
  * What a new position on one side can open against the pool in `slot`, and at which price. `pool` is what `quote` takes:
  * `money` is the pool's capital and locked margin, the rest its matcher's settings. `takerBuys` is the trade's direction,
  * `market` what `readMarket` gives, `makerSide` and `held` the pool's position in it as the matcher names it. `limit` is
- * the worst price that the taker accepts, if there is one, and `gapBps` what a `checkMark` of the slot records.
+ * the worst price that the taker accepts, if there is one, and `gapBps` what a `checkMark` of the slot records. `look` is
+ * the last recorded look of the pool price, `{price, slot}`, of this slot where the trade takes a new one along, and null
+ * for a source without looks. It decides the price of the fill against the pool's own position, so it has to be named
+ * where the pool holds the other side.
  *
  * Returns `{fills, next, total}`. `fills` are up to two orders of `{price, qty}`, each the largest that Core takes: a fill
  * never takes the pool through zero, so while the pool holds the other side the first is what it holds, which the market's
@@ -69,12 +72,14 @@ export const reservedCeiling = (price, depth) =>
  * first. At an old price, and in a market that is not active, no room is given; in wind-down the pool's own position can
  * still be taken over, at the mark, which is no opening.
  */
-export function openingRoom(pool, {takerBuys, market, slot, makerSide, held, limit, gapBps = 0n}) {
+export function openingRoom(pool, {takerBuys, market, slot, makerSide, held, limit, gapBps = 0n, look}) {
   if (!takesOpenings(market, slot)) return {fills: [], next: 0n, total: 0n};
   const {markPrice: mark, imBps, mmBps, maxOi, oiLong, oiShort} = market;
-  const row = {takerBuys: takerBuys ? 1n : 0n, oldPrice: 0n, mark, bandBps: imBps - mmBps, qty: POLICY.OI_QUANTITY_MAX, gapBps};
-  const within = {ceilingRoom: maxOi - (oiLong > oiShort ? oiLong : oiShort), limit};
   const reduces = held !== 0n && makerSide === (takerBuys ? SIDE.long : SIDE.short);
+  if (reduces && look === undefined) throw new Error('the last look of the pool price is needed: the pool holds the other side');
+  const row = {takerBuys: takerBuys ? 1n : 0n, oldPrice: 0n, mark, bandBps: imBps - mmBps, qty: POLICY.OI_QUANTITY_MAX, gapBps,
+    slot, lookPrice: look?.price ?? 0n, lookSlot: look?.slot ?? 0n};
+  const within = {ceilingRoom: maxOi - (oiLong > oiShort ? oiLong : oiShort), limit};
   const first = largestFill(pool, {...row, makerSide, makerContracts: held}, within);
   const second = reduces && first?.qty === held
     ? largestFill(pool, {...row, makerSide: SIDE.flat, makerContracts: 0n}, within) : null;

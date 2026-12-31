@@ -7,6 +7,8 @@ import {pathToFileURL} from 'node:url';
 import {MAX_OI, MAX_PRICE, POS_SCALE, capacity, money, quote, workingSettings} from './matcher.mjs';
 
 const U64_MAX = (1n << 64n) - 1n;
+/** The slot of every case; `lookSlot` is counted against it. */
+export const SLOT = 1_000n;
 
 /** splitmix64, so that the cases are the same everywhere. */
 function generator(seed) {
@@ -52,9 +54,14 @@ function randomCase(r) {
   const makerContracts = makerSide === 0n ? 0n : r.chance(2) ? U64_MAX : min(around(), MAX_OI);
   const qty = r.chance(5) ? r.pick([U64_MAX, 1n, 0n]) : around() + (r.chance(50) ? 1n : 0n);
   const bandBps = r.chance(70) ? 1_667n : r.pick([0n, 1n, 21n, 23n, 200n, 10_000n, 10_001n, r.below(10_001n)]);
+  // the last look: none, of this slot, or so many slots old, around the mark, far from it or no price
+  const lookSlot = r.pick([0n, SLOT, SLOT - 1n, SLOT - 150n, SLOT - 151n]);
+  const step = mark / 200n;
+  const lookPrice = lookSlot === 0n ? 0n
+    : r.pick([0n, mark, mark + step, mark - step, min(2n * mark, MAX_PRICE), r.scaled(MAX_PRICE)]);
   return {
     capital, totalLockedMm, depth, halfSpread, skew, slope, maxOi, baseCapacity,
-    takerBuys: r.below(2n), oldPrice: r.chance(12) ? 1n : 0n, makerSide, qty, mark, bandBps, makerContracts,
+    takerBuys: r.below(2n), oldPrice: r.chance(12) ? 1n : 0n, makerSide, qty, mark, bandBps, makerContracts, lookPrice, lookSlot,
   };
 }
 
@@ -64,7 +71,7 @@ function edgeCases() {
   const add = over => cases.push({
     capital: 1_500n * POS_SCALE, totalLockedMm: 0n, depth: U64_MAX, halfSpread: 20n, skew: 3n, slope: 200n,
     maxOi: 200n * POS_SCALE, baseCapacity: 100n * POS_SCALE, takerBuys: 1n, oldPrice: 0n, makerSide: 2n, qty: 1n, mark: POS_SCALE, bandBps: 1_667n,
-    makerContracts: 0n, ...over,
+    makerContracts: 0n, lookPrice: 0n, lookSlot: 0n, ...over,
   });
   const working = workingSettings({money: 1_500n * POS_SCALE, depth: U64_MAX, mark: POS_SCALE, maxOi: 200n * POS_SCALE});
   for (const takerBuys of [0n, 1n]) {
@@ -98,6 +105,15 @@ function edgeCases() {
         capital: (15n * mark * 1_000n + 999_999n) / 1_000_000n, baseCapacity: 1_000n, maxOi: 2_000n});
     }
   }
+  // a fill that reduces, by the age of the last look and by where that look lies
+  for (const takerBuys of [0n, 1n]) {
+    const makerSide = takerBuys === 1n ? 1n : 2n;
+    for (const lookSlot of [0n, SLOT, SLOT - 1n, SLOT - 150n, SLOT - 151n]) {
+      for (const lookPrice of [0n, POS_SCALE - 5_000n, POS_SCALE, POS_SCALE + 5_000n, POS_SCALE - 500_000n, POS_SCALE + 500_000n]) {
+        for (const oldPrice of [0n, 1n]) add({takerBuys, makerSide, makerContracts: 40n * POS_SCALE, qty: POS_SCALE, oldPrice, lookPrice, lookSlot});
+      }
+    }
+  }
   return cases;
 }
 
@@ -107,7 +123,7 @@ export function cases(count = 2_000, seed = 1n) {
   return all.map(c => {
     const pool = {money: money(c), depth: c.depth, halfSpread: c.halfSpread, skew: c.skew, slope: c.slope, maxOi: c.maxOi,
       baseCapacity: c.baseCapacity};
-    return {...c, expect: quote(pool, c)};
+    return {...c, slot: SLOT, expect: quote(pool, {...c, slot: SLOT})};
   });
 }
 

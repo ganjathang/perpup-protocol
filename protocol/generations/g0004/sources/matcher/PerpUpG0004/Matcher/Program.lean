@@ -53,6 +53,8 @@ abbrev initLen : UInt64 := 128
   specs := [(0, freshSpec)]
   read := do
     Query.check ((← Query.ixLen) == initLen) Err.invalidInstructionData
+    -- the seven bytes behind the op; the dispatch has matched the op itself, which is 0
+    Query.check ((← Query.arg 0) == 0) Err.invalidInstructionData
     let portfolio ← argPubkey 8
     let marketId ← Query.arg 40
     let depth ← Query.arg 48

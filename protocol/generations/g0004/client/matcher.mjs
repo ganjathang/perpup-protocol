@@ -22,7 +22,10 @@ export const INVENTORY_DEN = 15n;
 export const WORKING = {halfSpread: 30n, skew: 3n, slope: 800n};
 export const SIDE = {flat: 0n, long: 1n, short: 2n};
 /** The errors of the rule, by the numbers of upstream's `PErr`. */
-export const ERROR = {invalidParams: 103, oracleStale: 106, oiLimitExceeded: 114, execPriceClamp: 130};
+export const ERROR = {invalidParams: 103, oracleStale: 106, oiLimitExceeded: 114, execPriceClamp: 130,
+  lookNeeded: 1702};
+/** How long a recorded look holds a fill that reduces back, in slots. */
+export const LOOK_WAIT_SLOTS = 150n;
 
 const U64_MAX = (1n << 64n) - 1n;
 const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
@@ -76,6 +79,9 @@ export function lineDistance(mark, knee, {halfSpread, skew, slope, baseCapacity}
   return ceil(mark * (ceiling * size * den - num), size * den * BPS);
 }
 
+/** How far the look lies from the mark on the taker's side. */
+const against = (mark, look, buys) => (buys ? max(look - mark, 0n) : look !== 0n ? max(mark - look, 0n) : 0n);
+
 /**
  * `money` is booked capital plus locked margin, `ask` one row of Core's request. Nothing about the taker or their
  * transaction is asked. Returns `{price, qty}` or `{error}`.
@@ -84,18 +90,29 @@ export function lineDistance(mark, knee, {halfSpread, skew, slope, baseCapacity}
  * function assumes; `ask.gapBps` is the distance that the check records, by which the half-spread of such a fill is
  * wider. A fill that reduces reads neither.
  *
+ * `ask.lookPrice` and `ask.lookSlot` are the last look that a `checkMark` recorded of the pool price (both 0n for none,
+ * and for a Pyth source) and `ask.slot` the slot of the fill. A fill that reduces at a current mark goes by a look of
+ * this slot, the worse of it and the mark for the taker. Without one it is refused while the recorded look is at most
+ * `LOOK_WAIT_SLOTS` old, and priced on the mark after that.
+ *
  * A quote is not a promise: see `poolCanFund`.
  */
 export function quote({money, depth, ...settings}, ask) {
-  const {takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts: held, gapBps = 0n} = ask;
+  const {takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts: held, gapBps = 0n, lookPrice = 0n, lookSlot = 0n,
+    slot = 0n} = ask;
   if (!(unsigned(money) && unsigned(depth) && settingsFit(settings)
     && unsigned(takerBuys, 1n) && unsigned(oldPrice, 1n) && unsigned(makerSide, SIDE.short) && unsigned(held)
-    && unsigned(qty) && qty > 0n && unsigned(mark, MAX_PRICE) && mark > 0n && unsigned(bandBps, BPS) && unsigned(gapBps))) {
+    && unsigned(qty) && qty > 0n && unsigned(mark, MAX_PRICE) && mark > 0n && unsigned(bandBps, BPS) && unsigned(gapBps)
+    && unsigned(lookPrice) && unsigned(lookSlot) && unsigned(slot))) {
     return {error: ERROR.invalidParams};
   }
   const buys = takerBuys !== 0n;
   const reduces = isReducing(ask);
   if (!reduces && oldPrice !== 0n) return {error: ERROR.oracleStale};
+  const lookNow = lookSlot === slot;
+  // as the program counts: a look of a later slot than the fill's counts as an old one
+  const recent = lookSlot !== 0n && BigInt.asUintN(64, slot - lookSlot) <= LOOK_WAIT_SLOTS;
+  if (reduces && oldPrice === 0n && !lookNow && recent) return {error: ERROR.lookNeeded};
   const {limit, knee} = reach(capacity(money, depth, mark), settings.maxOi);
   const room = reduces ? held : held <= limit ? limit - held : 0n;
   if (room === 0n) return {error: ERROR.oiLimitExceeded};
@@ -108,7 +125,8 @@ export function quote({money, depth, ...settings}, ask) {
   const wide = settings.halfSpread + gapBps;
   let distance = 0n;
   if (oldPrice === 0n) {
-    distance = reduces ? ceil(mark * min(settings.halfSpread, ceiling), BPS)
+    distance = reduces
+      ? min(ceil(mark * min(settings.halfSpread, ceiling), BPS) + (lookNow ? min(against(mark, lookPrice, buys), ticks) : 0n), ticks)
       : lineDistance(mark, knee, {...settings, halfSpread: wide}, ceiling, held, size);
   }
   // A fill that adds carries the line's full distance, at least the half-spread and the gap, or it is not quoted.

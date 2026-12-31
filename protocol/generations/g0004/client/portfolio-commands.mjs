@@ -7,13 +7,14 @@ import {withRefreshes} from './attempt.mjs';
 import * as core from './instructions/core.mjs';
 import * as lp from './instructions/lp.mjs';
 import {lineOf} from './lines.mjs';
+import {TOO_LARGE, fits} from './packet.mjs';
 import {SIDE} from './core-accounts.mjs';
 import {encodeBase58} from '../../../../client/lib/solana.mjs';
-import {createTable, readTable, tableAddresses, tableAt, tableSize} from './close-table.mjs';
+import {createTable, tableAddresses, tableAt, tableSize} from './close-table.mjs';
 import {recordPrice} from './instructions/adapter.mjs';
-import {PRICE_RECORD, priceSource} from './price-steps.mjs';
+import {PRICE_RECORD, instructionsOf, looksOf, newestLooks, priceSource} from './price-steps.mjs';
 import {AROUND_TRADE} from './portfolio-assert.mjs';
-import {CORE_INSOLVENT, liquidation, behindPrices, need, ownPortfolio, portfolioAfter, portfolioOf, pricesFor, refresh, refusal, refreshed, sourceSteps, unrefreshed, withdrawable, withPrices} from './refreshed.mjs';
+import {CORE_INSOLVENT, liquidation, need, ownPortfolio, portfolioAfter, portfolioOf, pricesFor, refresh, refusal, refreshed, unrefreshed, withdrawable, withPrices} from './refreshed.mjs';
 import {tokenAccountOf} from './site.mjs';
 
 function marketOf(found) {
@@ -42,22 +43,25 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   const maker = await portfolioOf(site, node, pool.portfolio);
   const addresses = [portfolio, pool.portfolio, market];
   const buys = leg.side === 2;
+  // The matcher checks the mark that the steps bring, and the look beside it.
+  const check = line.markCheck(site, pool);
+  // A close on a market priced from a pool carries the new look of that price, so its look is built in every reading.
+  const also = check.length ? pool.price : undefined;
   const read = async after => {
-    const now = await refreshed(site, node, wallet, [maker, taker], addresses, {own: market, after});
+    const now = await refreshed(site, node, wallet, [maker, taker], addresses, {own: market, also, after});
     if (now.code !== null) {
       throw (now.code === CORE_INSOLVENT ? refusal : forNow)(now.old ?? unrefreshed(now.code));
     }
     const [mine, theirs] = [0, 1].map(i => portfolioAfter(site, now.accounts[i]));
     const state = line.readMarket(now.accounts[2], site.core);
-    return {mine, state, theirHolding: line.holding(theirs, state, market, site.dex), steps: now.steps, old: now.old};
+    return {mine, state, theirHolding: line.holding(theirs, state, market, site.dex), steps: now.steps, looks: now.looks, old: now.old};
   };
   let seen = await read([]);
   const held = line.holding(seen.mine, seen.state, market, site.dex);
-  // The matcher checks the mark that the steps bring, and the look beside it.
-  const check = line.markCheck(site, pool);
   // What the pool holds against the order: the most that one reducing fill takes of it.
   const reducing = seen.theirHolding && (seen.theirHolding.side === SIDE.long) === buys ? seen.theirHolding.effective : 0n;
   const crosses = reducing > 0n && reducing < (amount ?? held?.effective ?? 0n);
+  const earlier = seen.looks;
   if (check.length) seen = await read(check).catch(error => { throw Object.assign(error, crosses && {takes: reducing}); });
   const {mine, state, theirHolding, old} = seen;
   const before = need(line.holding(mine, state, market, site.dex), 'the position is not of this market');
@@ -82,45 +86,76 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   const assert = (mask, values) => line.assert(pool, portfolio, mask, values);
   const without = (closed, worst) => [assert(AROUND_TRADE.before, before), ...trades(closed, worst),
     assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})];
-  const tryAs = form => behindPrices(site, node, wallet, seen.steps, [...check, ...fresh, ...trades(new Set())], [portfolio, market],
-    [...check, ...fresh, ...form.body(new Set())], form.tables);
-  // The assertions stay while the packet holds them. Where it does not, a close that only reduces goes without them:
-  // the trade itself holds the quantity, the price limit and "only reduce". The market's lookup table is the last way.
-  let form = {body: without};
-  let tried = await tryAs(form);
-  const reducing_ = check.length > 0 && !line.adds(theirHolding, {buys, quantity});
-  if (tried.oversized && reducing_) {
-    form = {body: trades, unasserted: true};
-    tried = await tryAs(form);
-  }
-  if (tried.oversized && check.length && site.lookupTable) {
-    form = {body: without, tables: [await readTable(node, site.lookupTable)]};
-    tried = await tryAs(form);
-  }
-  const {tables} = form;
-  const steps = [...tried.prefix, ...check];
-  // Where the node takes a new look at this pool's price, the close is not built without it: the matcher would price it
-  // on an older state. A look that the node refuses by itself can stand in no transaction: then the matcher's rule
+  // For each price account the newest look that was read. The pool's own goes ahead of the close whether or not the node
+  // took it behind the other steps.
+  const looks = newestLooks(earlier, seen.looks);
+  const ofPool = check.length ? looks.get(pool.price) : undefined;
+  const look = ofPool && !ofPool.pyth ? ofPool : null;
+  // Two different answers. A look that the node refuses by itself can stand in no transaction: then the matcher's rule
   // decides, which takes the close on the mark once the last recorded look is older than its window.
-  const missing = sourceSteps(site, seen.steps).filter(step => step.keys[0].pubkey === pool.price)
-    .filter(look => !tried.prefix.includes(look));
-  const unlooked = missing.length > 0 && (await node.simulate(missing, wallet, [])).code !== null;
-  if (tried.code !== null || (missing.length && !unlooked)) {
+  const sourceless = Boolean(look) && (await node.simulate([look.instruction], wallet, [])).code !== null;
+  const lookable = Boolean(look) && !sourceless;
+  const taken = seen.steps.map(step => (step.price ? looks.get(step.price) : step));
+  const ahead = !lookable || taken.includes(look) ? taken : [look, ...taken];
+  const reducing_ = check.length > 0 && !line.adds(theirHolding, {buys, quantity});
+  // Every body that may be signed, the one that holds the assertions first. A close that only reduces can go without
+  // them, since the trade itself holds the quantity, the price limit and "only reduce".
+  const bodies = [{body: without}, ...(reducing_ ? [{body: trades, unasserted: true}] : [])];
+  // A table that is not in use is one way less to fit, and nothing else.
+  const table = check.length && site.lookupTable ? await tableAt(node, site.lookupTable) : null;
+  // What goes ahead of the close: the steps of every market, or of this close's own alone, each with the record and the
+  // crank or as the look alone. Another market on the same price account has its record and crank beside this one's: they
+  // are not this close's own.
+  const own = steps => steps.filter(step => step.market === market || step.price === pool.price);
+  const prefixesOf = steps => [steps, looksOf(steps), own(steps), looksOf(own(steps))];
+  const unlooked = ahead.filter(step => step !== look);
+  // Every packet of this close is put together here.
+  const packet = (prefix, ...rest) => [...instructionsOf(prefix), ...rest.flat()];
+  const search = async (forms, rest, addresses) => {
+    const candidates = prefixes => forms.flatMap(form => prefixes.flatMap(prefix => [undefined, ...(table ? [[table]] : [])]
+      .map(tables => ({...form, prefix, tables}))));
+    const fitting = list => list.filter(one => fits(packet(one.prefix, check, fresh, one.body(new Set())), wallet, 0, one.tables));
+    // The close's own look is never given up for the sake of another step: it goes without it only where no form holds it.
+    let list = candidates(lookable ? prefixesOf(ahead) : [...prefixesOf(ahead), []]);
+    let held = fitting(list);
+    let oversized = held.length < list.length;
+    if (lookable && !held.length) {
+      list = candidates([...prefixesOf(unlooked), []]);
+      held = fitting(list);
+    }
+    let first;
+    const asked = new Set();
+    for (const one of held) {
+      // the same packet is not asked twice where two forms differ only in what is not simulated
+      const wire = JSON.stringify([one.prefix.map(ix => ahead.indexOf(ix)), Boolean(one.tables)]);
+      if (asked.has(wire)) continue;
+      asked.add(wire);
+      const answer = {...one, ...await node.simulate(packet(one.prefix, rest), wallet, addresses, one.tables)};
+      if (answer.code === null) return answer;
+      first ??= answer;
+    }
+    return first ? {...first, oversized} : {...forms[0], prefix: [], code: TOO_LARGE, accounts: [], oversized};
+  };
+  const tried = await search(bodies, [...check, ...fresh, ...trades(new Set())], [portfolio, market]);
+  const {tables} = tried;
+  const steps = packet(tried.prefix, check);
+  if (tried.code !== null) {
     // The same order at any price tells whether the named limit alone stands in the way. It is only simulated, without the
     // assertions that would be signed beside it, so that their size does not hide the answer.
-    const alone = worst => behindPrices(site, node, wallet, seen.steps, [...check, ...fresh, ...trades(new Set(), worst)], [portfolio],
-      undefined, tables);
+    const alone = worst => search([{body: closed => trades(closed, worst)}], [...check, ...fresh, ...trades(new Set(), worst)],
+      [portfolio]);
     if ((await alone(buys ? ANY_PRICE : 1n)).code === null && (await alone(limit)).code !== null) {
       throw refusal(`your price limit of ${limit} refuses this close: the pool ${buys ? 'asks more' : 'pays less'} now. `
         + 'Nothing is sent and the limit stays as you named it: name another --limit, or wait');
     }
     if (tried.oversized) {
-      throw refusal('this close does not fit in one transaction with the price it needs: name a lookup table of this market '
-        + '(`lookup-table` makes one, "lookupTable" in the configuration)'
+      throw refusal(`this close does not fit in one transaction with ${sourceless ? 'the price steps' : 'the new look of the pool price'}: `
+        + 'name a lookup table of this market (`lookup-table` makes one, "lookupTable" in the configuration)'
         + (parts.length > 1 ? `, or close no more than ${parts[0]} contracts (--amount)` : ''));
     }
-    if (tried.code === null) throw forNow('the close is taken only without the new look of the pool price: send it again');
-    throw forNow(old ?? line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`, parts.length > 1 ? {takes: parts[0]} : undefined);
+    const declined = old ?? line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`;
+    throw forNow(sourceless ? `no new look of the pool price can be taken now, and without one: ${declined}` : declined,
+      parts.length > 1 ? {takes: parts[0]} : undefined);
   }
   const leavesOf = ({accounts}) => {
     const [mineThen, stateThen] = [0, 1].map(i => ({owner: site.core, data: need(accounts[i], 'the simulated trade does not show what it leaves')}));
@@ -129,7 +164,7 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   const after = leavesOf(tried);
   if (after.side !== expected.side || after.quantity !== expected.quantity) {
     // What the pool takes is told only of a simulation that itself holds the position against `before` ahead of the trade.
-    const bound = await node.simulate([...steps, ...fresh, ...(form.unasserted ? [] : [assert(AROUND_TRADE.before, before)]),
+    const bound = await node.simulate([...steps, ...fresh, ...(tried.unasserted ? [] : [assert(AROUND_TRADE.before, before)]),
       ...trades(new Set())], wallet, [portfolio, market], tables);
     if (bound.code !== null) throw refusal('the position or the price moved in between: nothing is signed, ask again');
     const left = leavesOf(bound);
@@ -138,14 +173,14 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
     if (takes <= 0n || takes >= quantity) throw refusal('the trade does not come out as told: nothing is signed, ask again');
     throw refusal(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`, {takes});
   }
-  const taken = sourceSteps(site, tried.prefix).some(look => look.keys[0].pubkey === pool.price);
-  return Object.assign([...steps, ...fresh, ...form.body(new Set())],
-    {market, steps, refreshes, body: form.body, clears: expected.side === SIDE.none,
+  const bare = sourceless || (lookable && !tried.prefix.includes(look));
+  return Object.assign([...steps, ...fresh, ...tried.body(new Set())],
+    {market, steps, refreshes, body: tried.body, clears: expected.side === SIDE.none,
       adds: line.adds(theirHolding, {buys, quantity}), ...(tables && {tables}),
-      ...(check.length && !taken && {unlooked: 'no new look of the pool price goes with this close: the pool goes by the last '
-        + 'recorded one, and prices on the mark once that is older than 150 slots'}),
+      ...(bare && {unlooked: `${sourceless ? 'no new look of the pool price can be taken now' : 'no form of this close holds a new look'}`
+        + ': the pool goes by the last recorded one, and prices on the mark once that is older than 150 slots'}),
       // What still holds the trade where no assertion does.
-      ...(form.unasserted && {binds: [`at most ${quantity} contracts`, `no price worse than ${limit}`,
+      ...(tried.unasserted && {binds: [`at most ${quantity} contracts`, `no price worse than ${limit}`,
         'only reduces: never past flat', 'no trading fee: Core charges none for closing']})});
 }
 
@@ -167,9 +202,9 @@ async function close(site, node, wallet, args, found) {
     const maker = await portfolioOf(site, node, found.pool.portfolio);
     const {steps, old} = await pricesFor(site, node, wallet, [maker, taker], marketOf(found));
     // With no price that the programs take, only a new observation of the source brings one.
-    const observes = steps.some(ix => ix.programId !== site.adapterProgram && ix.programId !== site.wrapper);
-    if (!steps.length || (old && !observes) || (await node.simulate(steps, wallet, [])).code !== null) throw error;
-    return Object.assign([...steps], {market: marketOf(found), closesNothing: `nothing is closed by this transaction, it only brings the price forward: `
+    const observes = looksOf(steps).length > 0;
+    if (!steps.length || (old && !observes) || (await node.simulate(instructionsOf(steps), wallet, [])).code !== null) throw error;
+    return Object.assign(instructionsOf(steps), {market: marketOf(found), closesNothing: `nothing is closed by this transaction, it only brings the price forward: `
       + `${error.message}. Send it, then send \`close\` again`});
   }
 }
@@ -238,9 +273,10 @@ export const PORTFOLIO_COMMANDS = {
     const held = await portfolioOf(site, node, portfolio);
     const others = {...held, legs: held.legs.filter(leg => leg.market !== market)};
     const {steps, old} = await pricesFor(site, node, wallet, [held], market);
+    const first = instructionsOf(steps);
     const {instructions} = await withRefreshes(node, wallet, [...refresh(site, others), ...refresh(site, held)],
-      [core.clearPosition({core: site.core, market, portfolio})], [], steps);
-    return withPrices(site, node, wallet, steps, instructions.filter(ix => !steps.includes(ix)), old);
+      [core.clearPosition({core: site.core, market, portfolio})], [], first);
+    return withPrices(site, node, wallet, steps, instructions.filter(ix => !first.includes(ix)), old);
   },
   /** Anyone may refresh a portfolio: its loss is what a winner's unpaid gain waits for. */
   async refresh(site, node, wallet, {portfolio}) {

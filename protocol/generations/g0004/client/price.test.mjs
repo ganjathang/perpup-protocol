@@ -6,8 +6,8 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {HOP_POOLS, quoteAmount, rangeAmounts, rangeFigures, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, quoteDepth, swapFee,
-  refreshPrice} from './instructions/price.mjs';
+import {HOP_POOLS, QUOTE_MINTS, quoteAmount, rangeAmounts, rangeFigures, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, quoteDepth, swapFee,
+  refreshPrice, STORED_ROOT} from './instructions/price.mjs';
 import {poolPrice, routeAllowed} from './instructions/pool-price.mjs';
 import {depthsOf, priceSource} from './price-steps.mjs';
 
@@ -42,12 +42,23 @@ test('Init takes the venues in bytes 2 and 3 and the pools in order', () => {
   assert.deepEqual([one.keys[0].isSigner, one.keys[0].isWritable], [true, true]);
   const useless = pool('useless', VENUE.raydiumCpmm);
   const two = initPrice({priceProgram: PROGRAM, price: PRICE, pool: useless, hop: solUsdc,
-    baseMint: fixtures['useless.mintCoin'].address, unit: 0, sampling});
+    baseMint: fixtures['useless.mintPc'].address, unit: 0, sampling});
   assert.deepEqual(keys(two), [PRICE, ...poolAccounts(useless), ...poolAccounts(solUsdc), PROGRAM,
-    fixtures['useless.mintCoin'].address]);
+    fixtures['useless.mintPc'].address]);
   assert.equal(two.data.subarray(0, 8).toString('hex'), '0100010000000000');
   assert.throws(() => initPrice({priceProgram: PROGRAM, price: PRICE, pool: {...near, venue: 0}, baseMint: base, unit: 0, sampling}),
     /is no pool of venue 0/);
+});
+
+test('Init is built only for a pool that holds the coin', () => {
+  const sampling = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5, confCapBps: 500};
+  const request = {priceProgram: PROGRAM, price: PRICE, pool: near, unit: 0, sampling};
+  const other = fixtures['useless.mintCoin'].address;
+  // another coin's mint, and the pool's own quote in the coin's place
+  for (const baseMint of [other, QUOTE_MINTS.usdc]) {
+    assert.throws(() => initPrice({...request, baseMint}), /not of the coin/);
+  }
+  assert.ok(initPrice({...request, baseMint: fixtures['near.mintCoin'].address}));
 });
 
 test('InitHop is built only for a listed wSOL / USDC pool', () => {
@@ -74,13 +85,26 @@ test('a price record is looked at through the venues that it names', async () =>
   record.set(pack(['u8', 1]), 8);
   record.set(pack(['key', near.address], ['key', solUsdc.address]), 136);
   record.set([VENUE.raydiumCpmm, VENUE.raydiumV4], 233);
-  const node = {load: async ([key]) => [key === PRICE ? {owner: PROGRAM, data: record}
-    : {data: [near, solUsdc].find(of => of.address === key).data}]};
+  const node = {load: async keys => keys.map(key => (key === PRICE ? {owner: PROGRAM, data: record}
+    : {data: [near, solUsdc].find(of => of.address === key).data}))};
   const {instruction} = await priceSource(node, PRICE);
   assert.deepEqual(instruction, refreshPrice({priceProgram: PROGRAM, price: PRICE, pool: near, hop: solUsdc}));
   assert.equal(instruction.data.toString('hex'), '03');
   record[233] = VENUE.raydiumV4;
   assert.equal((await priceSource(node, PRICE)).instruction, null);
+});
+
+test('the look of a Whirlpool or a CLMM pool names no account that depends on where its price stands', () => {
+  for (const venue of [VENUE.whirlpool, VENUE.raydiumClmm]) {
+    const data = Buffer.alloc(venue === VENUE.whirlpool ? 653 : 1544, 7);
+    const pool = {address: near.address, venue, data};
+    const look = () => refreshPrice({priceProgram: PROGRAM, price: PRICE, pool});
+    const before = look();
+    // the liquidity, the root and the current tick behind them
+    const {liquidity, root} = STORED_ROOT[venue];
+    data.fill(9, liquidity, root + 36);
+    assert.deepEqual(look(), before);
+  }
 });
 
 test('a Whirlpool takes its vaults, a filler in the fourth place, and at Init its Oracle there', () => {
@@ -141,7 +165,9 @@ test('Init writes no least depth, behind the venues', () => {
   const request = {priceProgram: PROGRAM, price: PRICE, baseMint: pumpAt('troll.baseMint'), unit: 3, sampling: SAMPLING};
   const bytes = extra => [...initPrice({...request, ...extra}).data.subarray(0, 8)];
   assert.deepEqual(bytes({pool: pump('troll'), hop: whirl('solusdc')}), [1, 3, 3, 2, 0, 0, 0, 0]);
-  assert.deepEqual(bytes({pool: pump('pumpusdc')}), [0, 3, 3, 0, 0, 0, 0, 0]);
+  assert.deepEqual(bytes({pool: pump('pumpusdc'), baseMint: pumpAt('pumpusdc.baseMint')}), [0, 3, 3, 0, 0, 0, 0, 0]);
+  // a pool of one coin beside the mint of another is not built
+  assert.throws(() => bytes({pool: pump('pumpusdc')}), /not of the coin/);
 });
 
 test('a price account\'s two minima stand beside the depth its pools have now', async () => {
@@ -472,4 +498,22 @@ test('the recorded DAMM v2 pools give a swap fee', () => {
   const fee = name => swapFee({venue: VENUE.meteoraDamm, data: Buffer.from(recorded[`dammv2.${name}`].data, 'hex')},
     at(1_767_000_000n, 500_000_000n));
   assert.deepEqual(['load', 'cred', 'edge'].map(fee), [150, 50, 4]);
+});
+
+test('a collateral other than the quote of the cluster\'s build gives no price and starts no account', () => {
+  const lpData = Buffer.alloc(82);
+  lpData[45] = 1;
+  const lpMint = {address: poolAccounts(pump('pumpusdc'))[3], owner: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', data: lpData};
+  const usdc = {...pump('pumpusdc'), vaults: pumpVaults('pumpusdc'), lpMint};
+  const request = {baseMint: account('pump.pumpusdc.baseMint'), pool: usdc, config: account('pump.config'), unit: 3,
+    time: 1_800_000_000, slot: 1};
+  // left out and the cluster's own quote: the price as without it
+  assert.deepEqual(poolPrice({...request, collateral: QUOTE_MINTS.usdc}), poolPrice(request));
+  assert.equal(poolPrice(request).reason, null);
+  assert.match(poolPrice({...request, collateral: QUOTE_MINTS.wsol}).reason, /collateral/);
+  const sampling = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5,
+    confCapBps: 500};
+  const start = {priceProgram: PROGRAM, price: PRICE, pool: near, baseMint: fixtures['near.mintCoin'].address, unit: 0, sampling};
+  assert.equal(initPrice({...start, collateral: QUOTE_MINTS.usdc}).data.length, initPrice(start).data.length);
+  assert.throws(() => initPrice({...start, collateral: QUOTE_MINTS.wsol}), /collateral/);
 });

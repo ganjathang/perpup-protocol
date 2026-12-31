@@ -285,6 +285,11 @@ export const MINTS = {[VENUE.raydiumV4]: [400, 432], [VENUE.raydiumCpmm]: [168, 
 /** The quote mints that the program compiles in. */
 export const QUOTE_MINTS = {usdc: ADDRESSES.usdc, wsol: ADDRESSES.wsol};
 
+/** Why a pool price is not to be used beside `collateral`, the mint that Core holds for the market (`site.quoteMint`), or
+ * null: a price is in the quote of this cluster's build (`sources/clusters.json`), and no other collateral is. */
+export const collateralRefusal = collateral => (collateral === undefined || collateral === QUOTE_MINTS.usdc ? null
+  : `the collateral is ${collateral}, and the pool prices of this cluster's build are in ${QUOTE_MINTS.usdc}`);
+
 /** The accounts beside the pool whose data its depth is read from: the two vaults of a pool with reserves, the bin array
  * of a DLMM pool, none where the pool stores its price (`STORED_ROOT`). */
 export function depthAccounts(pool) {
@@ -320,14 +325,22 @@ export function routeRefusal(pool, hop) {
   return null;
 }
 
+/** Why `pool` does not hold `coin` beside the quote that its place asks for, wSOL with a second pool, else USDC. */
+function pairRefusal(pool, hop, coin) {
+  const mints = MINTS[pool.venue].map(at => unpack('key', pool.data, at));
+  const quote = hop ? QUOTE_MINTS.wsol : QUOTE_MINTS.usdc;
+  return coin !== quote && mints.includes(coin) ? null : `the pool is one of ${mints.join(' and ')}, not of the coin ${coin}`;
+}
+
 /**
  * `Init` of one pool against USDC, or with `hop` (wSOL / USDC) `InitHop`. `price` is a new account of 304 bytes owned
- * by the program, and signs. `sampling` is fixed for good. No least depth is set: the program takes 0 only.
+ * by the program, and signs. `baseMint` is the coin, one of the pool's two mints. `sampling` is fixed for good. No least depth is set: the program takes 0 only. With
+ * `collateral`, Core's stored collateral mint, another mint than the cluster's quote is refused.
  */
-export function initPrice({priceProgram, price, pool, hop, baseMint, unit, sampling}) {
+export function initPrice({priceProgram, price, pool, hop, baseMint, unit, sampling, collateral}) {
   // the accounts first: data that are no pool of the venue name no mints
   const places = sources(priceProgram, pool, hop, true);
-  const refused = routeRefusal(pool, hop);
+  const refused = collateralRefusal(collateral) ?? routeRefusal(pool, hop) ?? pairRefusal(pool, hop, baseMint);
   if (refused) throw new Error(refused);
   return {
     programId: priceProgram,

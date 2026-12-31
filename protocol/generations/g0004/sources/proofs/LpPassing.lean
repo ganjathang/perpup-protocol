@@ -310,7 +310,7 @@ theorem Filling.add {α : Type} {s z t : SvmState} {arr b o i : UInt64} {n : Nat
 
 theorem market_same {block p : UInt64} {u : Unit} {s t : SvmState} (h : marketBindings block p s = .ok u t) : t = s := by
   steps [marketBindings, acc_ok, key_ok] at h
-  exact h.2.2
+  exact LpPoolBlock.poolPortfolio_same h.2.2
 
 theorem payment_uses {block p program : UInt64} {u : Unit} {s t : SvmState} (h : paymentBindings block p program s = .ok u t)
     (room : 184 ≤ s.stackSp.toNat) : Uses 184 s t := by

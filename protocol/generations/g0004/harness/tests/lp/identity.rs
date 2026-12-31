@@ -77,3 +77,107 @@ fn what_nobody_owns_is_recovered_after_the_market_was_closed() {
     assert_eq!(world.capital(&p), 0);
     assert_eq!(world.u(p.key, pol::HELD), left);
 }
+
+/// Where a portfolio of Core names its DEX.
+const PFL_DEX: usize = 8;
+
+/// Each attribute of a portfolio that the Wrapper asks of the pool's account, changed: the owner, the length, the
+/// marker and the DEX.
+fn other_accounts(world: &World, p: &Pool) -> [(&'static str, Account); 4] {
+    let real = world.sim.get_account(&p.portfolio).expect("the pool's portfolio");
+    let changed = |change: fn(&mut Account)| {
+        let mut account = real.clone();
+        change(&mut account);
+        account
+    };
+    [("owner", changed(|a| a.owner = SYSTEM)), ("length", changed(|a| a.data.push(0))),
+     ("marker", changed(|a| a.data[0] ^= 1)), ("DEX", changed(|a| a.data[PFL_DEX] ^= 1))]
+}
+
+/// While the pool's market is not gone, every way out that reads the pool's account asks for a portfolio there: the
+/// fees, an execution, a redemption after the end and the recovery of what nobody owns. Each is taken with the
+/// account as Core made it. Once the market is gone it is not asked for.
+#[test]
+fn a_pool_portfolio_is_asked_for_while_the_market_stands() {
+    let built: &[(&str, &str)] = &[];
+    let faulty = changed_build("pool_portfolio");
+    let replaced = [("WRAPPER", faulty.as_str())];
+    for (wrapper, holds) in [(built, true), (&replaced[..], false)] {
+        let (mut world, p) = World::graduated_with(wrapper);
+        let paths = |world: &World, label: &str, ix: Instruction, signers: &[&Keypair]| {
+            for (what, account) in other_accounts(world, &p) {
+                let mut other = world.clone();
+                other.sim.set_constructed(p.portfolio, account);
+                if holds {
+                    other.refused(&format!("{label}, another {what}"), ix.clone(), signers, "Wrapper", 1472);
+                }
+            }
+        };
+        // Active: the fees and an execution
+        paths(&world, "SettleFees", world.ix_settle_fees(&p), &[]);
+        let request = world.requests_redemption(&p, &redemption("carol", world.held(&p, "carol")));
+        world.priced_round(&p);
+        paths(&world, "ExecuteLpRequest", world.ix_execute(&p, request), &[]);
+        if !holds {
+            // the changed build takes the fees with an account that is no portfolio by its marker
+            let mut other = world.clone();
+            let marker = other_accounts(&world, &p)[2].1.clone();
+            other.sim.set_constructed(p.portfolio, marker);
+            let ix = other.ix_settle_fees(&p);
+            let out = send(&mut other, &[], &[compute_limit(1_400_000), ix]);
+            assert!(out.accepted, "pool_portfolio: {} from {}", out.error, out.program);
+            caught("pool_portfolio");
+            continue;
+        }
+        world.executes(&p, request);
+        // wind-down and resolved: the fees, a redemption and, with no share left, the recovery
+        world.wind_down(&p);
+        paths(&world, "SettleFees, winding down", world.ix_settle_fees(&p), &[]);
+        world.ok("SettleFees", world.ix_settle_fees(&p), &[]);
+        world.resolve(&p, &[]);
+        for user in ["alice", "bob", "carol"] {
+            if world.held(&p, user) == 0 {
+                continue;
+            }
+            let ix = world.ix_redeem_resolved(&p, user, world.held(&p, user));
+            paths(&world, "RedeemResolved", ix.clone(), &[&wallet(user)]);
+            world.ok("RedeemResolved", ix, &[&wallet(user)]);
+        }
+        world.trader("dana", 50 * USDC);
+        world.donate(&p, "dana", false, 2 * USDC);
+        let ix = world.ix_recover_orphan(&p);
+        paths(&world, "RecoverOrphan", ix.clone(), &[]);
+        world.ok("RecoverOrphan", ix, &[]);
+        // gone: the same four paths without the question
+        world.close_market(&p);
+        let marker = other_accounts(&world, &p)[2].1.clone();
+        world.sim.set_constructed(p.portfolio, marker);
+        world.ok("SettleFees, the market gone", world.ix_settle_fees(&p), &[]);
+    }
+}
+
+/// An execution after the market is gone gives the asset back, with the pool's account as Core made it and with one
+/// that is no portfolio by its marker.
+#[test]
+fn a_request_goes_back_after_the_market_is_gone() {
+    for altered in [false, true] {
+        let (mut world, p) = World::graduated();
+        let held = world.held(&p, "carol");
+        let cash = world.tokens(quote_of("alice"));
+        let join = world.requests_deposit(&p, &deposit("alice", 25 * USDC));
+        let leave = world.requests_redemption(&p, &redemption("carol", held));
+        world.wind_down(&p);
+        world.resolve(&p, &[]);
+        // Core closes a market that owes no reward
+        world.must(&[world.ix_settle_fees(&p)], &[]);
+        world.close_market(&p);
+        if altered {
+            let marker = other_accounts(&world, &p)[2].1.clone();
+            world.sim.set_constructed(p.portfolio, marker);
+        }
+        for request in [join, leave] {
+            world.ok("ExecuteLpRequest, the market gone", world.ix_execute(&p, request), &[]);
+        }
+        assert_eq!((world.tokens(quote_of("alice")), world.held(&p, "carol")), (cash, held));
+    }
+}

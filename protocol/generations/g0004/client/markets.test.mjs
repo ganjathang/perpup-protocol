@@ -3,19 +3,21 @@
 
 import {withJournal} from './journal.mjs';
 import {oracleAuthorityAddress} from './addresses.mjs';
+import {ALT_PROGRAM} from './close-table.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {Keypair, compileLegacy, decodeBase58, encodeBase58, findProgramAddress} from '../../../../client/lib/solana.mjs';
+import {Keypair, compileLegacy, decodeBase58, decodeLookupTable, encodeBase58, findProgramAddress} from '../../../../client/lib/solana.mjs';
 import {open, sourceProblem} from './instructions/curve.mjs';
 import {nodeOf, parseSite, run} from './exit-cli.mjs';
 import {CONFIG as FIXTURE_CONFIG, SITE as FIXTURE_SITE, PORTFOLIO, address, connection, dex, portfolio, sourceRecord} from './exit-fixtures.mjs';
 import {COMMANDS, exitInstructions, missingAccounts, transaction} from './exits.mjs';
 import * as lp from './instructions/lp.mjs';
-import {UNITS, computeLimit, priorityFee} from './packet.mjs';
+import {DLMM_PROGRAM, VENUE, binArrayAddress} from './instructions/price.mjs';
+import {UNITS, computeLimit, fits, priorityFee} from './packet.mjs';
 import {holdings} from './holdings.mjs';
 import {marketsOf, selectMarket} from './markets.mjs';
 import {Incomplete} from './reads.mjs';
@@ -1371,6 +1373,7 @@ function commandLine(t, {needed = 0, nonces = [8], onSent = () => {}, codeOf = (
     const code = codeOf(ops(wire)) ?? (line.needed > 0 && executes(wire) && !ops(wire).some(op => op.startsWith(SITE.adapterProgram)) ? 1418 : null);
     return code === null ? simulate(wire, options) : refusedWith(code, options);
   };
+  line.rpc = rpc;
   line.go = (command, ...more) => run([command, '--market', selected.market, '--config', join(dir, 'site.json'), '--keypair', join(dir, 'key.json'),
     '--rpc', 'https://node.invalid', '--journal', join(dir, `journal-${line.needed}`), ...more],
   {connectionOf: () => rpc, print: value => line.printed.push(JSON.parse(value)), note: value => line.notes.push(value), pollMs: 0, polls: 3});
@@ -1662,4 +1665,262 @@ test('figures beside a request say when anybody but its owner has to wait for a 
     if (waits) assert.match(told, /too far from the mark for anybody but the owner.*its owner can execute it now/); else assert.equal(told, undefined);
     assert.match(summary.at(-1).waiting, /near the mark; its owner can at any price within those limits/);
   }
+});
+
+/** A close of one of `positions` positions on a price of two Raydium AMM v4 pools. `reducing`: the pool holds the other
+ * side, so that the close only takes it down. `shared`: how many of the other markets name
+ * the price account of the closed one. `others`: how many more of them have a price of their own, of one pool. `age`: the slots since the
+ * last recorded look of the closed market's price, after which the node asks for a new one as the matcher does.
+ * `sourceless`: a source that the node takes no new look of. */
+function closing({positions = 6, others = 0, shared = 0, reducing = true, sourceless = false, age = 1n} = {}) {
+  const made = world({graduated: true});
+  const {accounts, markets: [selected, other], node} = made;
+  const {data} = accounts.get(PORTFOLIO);
+  if (positions === 1) data.fill(0, 136 + 96, 136 + 2 * 96);
+  const keys = [selected.market, other.market];
+  for (let i = 0; i < positions - 2; i += 1) {
+    const key = address(120 + i);
+    const market = Buffer.from(accounts.get(other.market).data);
+    market.writeBigUInt64LE(BigInt(10 + i), 8);
+    accounts.set(key, {owner: SITE.core, data: market});
+    keys.push(key);
+    const leg = 136 + (2 + i) * 96;
+    data[leg] = 1;
+    data[leg + 1] = 1;
+    data.writeBigUInt64LE(BigInt(10 + i), leg + 8);
+    putKey(data, leg + 16, key);
+    data.writeBigUInt64LE(100n, leg + 48);
+  }
+  const held = accounts.get(selected.maker).data;
+  if (reducing) {
+    held[136] = 1;
+    held[137] = 2;
+    held.writeBigUInt64LE(selected.marketId, 144);
+    putKey(held, 152, selected.market);
+    held.writeBigUInt64LE(1_000n, 184);
+  }
+  const RAYDIUM_V4 = '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8';
+  const prices = keys.slice(0, 1 + shared + others).map((market, i) => {
+    const [adapter, price] = [address(130 + i), i > shared ? address(140 + i) : selected.price];
+    const pools = [0, 1].map(j => {
+      const pool = address(150 + 2 * i + j);
+      accounts.set(pool, record(RAYDIUM_V4, 752, '', [336, 368, 464].map((at, k) => [at, address(170 + 6 * i + 3 * j + k)])));
+      return pool;
+    });
+    putKey(accounts.get(market).data, 48, oracleAuthorityAddress(SITE.adapterProgram, adapter));
+    accounts.set(adapter, record(SITE.adapterProgram, 464, 0x5044414f, [[40, market], [72, price]]));
+    if (!i || i > shared) {
+      accounts.set(price, record(PRICE_PROGRAM, 304, '', [[136, pools[0]], [168, pools[1]]],
+        [[0, 0xcdf47e9d6323f122n], [8, i ? 0 : 1, 1], [216, 2_500_000n]]));
+    }
+    return price;
+  });
+  node.clock = async () => ({slot: 1_000n, now: 0n});
+  const looks = ix => ix.programId === PRICE_PROGRAM && ix.keys[0].pubkey === prices[0];
+  const simulate = node.simulate;
+  node.simulate = (instructions, wallet, addresses) => {
+    if (sourceless && instructions.some(ix => ix.programId === PRICE_PROGRAM)) return {code: 30, accounts: []};
+    const trade = instructions.some(ix => ix.programId === SITE.core && ix.data[0] === 23);
+    if (!trade && !addresses.length) return {code: null, accounts: []};
+    if (trade && !instructions.some(looks) && age > 0n && age <= 150n) return {code: 1702, accounts: []};
+    return simulate(instructions, wallet, addresses);
+  };
+  const close = site => transaction(site, node, WALLET, 'close', {market: selected.market, portfolio: PORTFOLIO, amount: 1n, limit: 101n});
+  const carries = built => built.instructions.some(looks);
+  /** The least that a close with the new look can consist of: its own look, the check, the refreshes and the trade, and
+   * the two assertions where the close adds to the pool. */
+  const least = built => built.instructions.filter(ix => (ix.programId === PRICE_PROGRAM ? looks(ix)
+    : ix.programId !== SITE.adapterProgram && (ix.programId !== SITE.wrapper || (!reducing && ix.data.length > 40))));
+  return {...made, selected, close, carries, least};
+}
+
+/** `COIN` with the lookup table that the client itself makes for the market, at the address `address(200)`. */
+async function withTable({accounts, node, selected}) {
+  const {instructions} = await transaction(COIN, node, WALLET, 'lookup-table', {market: selected.market});
+  const listed = instructions.slice(1).flatMap(ix => Array.from({length: (ix.data.length - 12) / 32},
+    (_, i) => ix.data.subarray(12 + 32 * i, 44 + 32 * i)));
+  const head = Buffer.alloc(56);
+  head.writeUInt32LE(1, 0);
+  head.writeBigUInt64LE((1n << 64n) - 1n, 4);
+  accounts.set(address(200), {owner: ALT_PROGRAM, data: Buffer.concat([head, ...listed])});
+  return {...COIN, lookupTable: address(200)};
+}
+
+test('a close carries the new look of its price in every form it takes, through the table first', async () => {
+  const bare = closing();
+  const without = await bare.close(COIN);
+  assert.ok(bare.carries(without), 'the look goes with the close');
+  assert.equal(without.unlooked, undefined);
+  // without a table the packet holds the look only where the two assertions go
+  assert.ok(without.summary.some(line => line.binds));
+  const tabled = closing();
+  const built = await tabled.close(await withTable(tabled));
+  assert.ok(tabled.carries(built), 'the look goes with the close');
+  assert.equal(built.tables?.length, 1);
+  assert.ok(!built.summary.some(line => line.binds), 'the table comes before the assertions are given up');
+});
+
+test('another market\'s look and a table that is not in use never cost the close its own look', async () => {
+  // one other market on a pool price too, no table: one look more than the packet holds beside the close
+  for (let positions = 2; positions <= 6; positions += 1) {
+    const many = closing({positions, others: 1});
+    assert.ok(many.carries(await many.close(COIN)), `${positions} positions`);
+  }
+  // a configured table that is being deactivated
+  const made = closing();
+  const {lookupTable} = await withTable(made);
+  made.accounts.get(lookupTable).data.writeBigUInt64LE(5n, 4);
+  assert.ok(made.carries(await made.close({...COIN, lookupTable})));
+});
+
+test('markets on one price account take one look of it between them', async () => {
+  for (const age of [0n, 1n, 150n, 151n]) {
+    // eight positions, three markets on the closed market's two pools, no table
+    const made = closing({positions: 8, shared: 2, age});
+    const built = await made.close(COIN);
+    assert.equal(built.instructions.filter(ix => ix.programId === PRICE_PROGRAM).length, 1, `age ${age}`);
+    assert.equal(built.unlooked, undefined);
+  }
+});
+
+/**
+ * The first pool of the price account at `price` as a DLMM pool whose active bin is `bins[n]` at its n-th reading, the last
+ * from then on, each reading of the node at the slot `slots[n]`. `array(bin)` is the bin array that a look of that bin names.
+ */
+function movingBin({accounts, node}, price, bins, slots = bins.map((_, i) => 100n + BigInt(i))) {
+  const address_ = address(230);
+  const at = bin => {
+    const made = record(DLMM_PROGRAM, 904, '', [[152, address(231)], [184, address(232)]]);
+    made.data.writeInt32LE(bin, 76);
+    return made;
+  };
+  accounts.set(address_, at(bins[0]));
+  const source = accounts.get(price).data;
+  putKey(source, 136, address_);
+  source[233] = VENUE.meteoraDlmm;
+  let reads = 0;
+  const {load} = node;
+  node.load = async keys => {
+    const found = await load(keys);
+    if (!keys.includes(address_)) return found;
+    const n = Math.min(reads++, bins.length - 1);
+    return Object.assign(found.map((account, i) => (keys[i] === address_ ? at(bins[n]) : account)), {slot: slots[n]});
+  };
+  return {array: bin => binArrayAddress({address: address_, data: at(bin).data}), reads: () => reads};
+}
+const looksIn = instructions => instructions.filter(ix => ix.programId === PRICE_PROGRAM);
+/** Whether a look names the account. */
+const names = (look, key) => look.keys.some(meta => meta.pubkey === key);
+
+test('a pool that moves between two readings leaves one look of its price account in the close, from the newest slot', async () => {
+  for (const [bins, slots, newest] of [
+    // moved ahead of the second reading, and behind it
+    [[69, 70], undefined, 70], [[69, 69, 70], undefined, 69],
+    // a second answer of an older slot does not undo the first
+    [[70, 69], [101n, 100n], 70],
+  ]) {
+    for (const age of [0n, 1n, 150n, 151n]) {
+      const made = closing({positions: 8, shared: 2, age});
+      const pool = movingBin(made, made.selected.price, bins, slots);
+      const built = await made.close(COIN);
+      const looks = looksIn(built.instructions);
+      const named = `${bins} age ${age}`;
+      assert.equal(looks.length, 1, named);
+      assert.ok(names(looks[0], pool.array(newest)), `the bin array of the newest reading: ${named}`);
+      assert.equal(built.unlooked, undefined, named);
+    }
+  }
+});
+
+test('what the node refuses because the pool has moved since the build is built once more, from a new reading', async t => {
+  for (const send of [false, true]) {
+    let moveAt = Infinity, simulations = 0;
+    const setUp = () => {
+      const line = commandLine(t);
+      const pool = record(DLMM_PROGRAM, 904, '', [[152, address(231)], [184, address(232)]]);
+      pool.data.writeInt32LE(69, 76);
+      line.accounts.set(address(230), pool);
+      const source = line.accounts.get(line.selected.price).data;
+      source[8] = 0;
+      putKey(source, 136, address(230));
+      source[233] = VENUE.meteoraDlmm;
+      const array = () => keyBytes(binArrayAddress({address: address(230), data: pool.data}));
+      // the program takes a look only with the bin array of the bin that the pool stands at
+      const simulate = line.rpc.simulate;
+      line.rpc.simulate = async (wire, options) => {
+        if (++simulations === moveAt) pool.data.writeInt32LE(70, 76);
+        return Buffer.from(wire).includes(array()) ? simulate(wire, options) : refusedWith(1470, options);
+      };
+      return {line, pool, array};
+    };
+    // counted first: the simulation behind the build is the last one of a run
+    const still = setUp();
+    assert.equal(await still.line.go('execute'), 0);
+    [moveAt, simulations] = [simulations, 0];
+    const {line, array} = setUp();
+    assert.equal(await line.go('execute', ...(send ? ['--send'] : [])), 0, `send ${send}`);
+    assert.match(line.notes.join('\n'), /built once more from a new reading/);
+    assert.equal(line.printed.at(-1).sent, send);
+    assert.ok(array().length);
+    assert.deepEqual(line.sent, send ? ['execute'] : []);
+  }
+});
+
+test('every close fits its packet and carries its own look wherever one form with it does', async () => {
+  const seen = {looked: 0, unlooked: 0, refused: 0};
+  for (let positions = 1; positions <= 8; positions += 1) {
+    for (const [shared, others] of [...new Set([0, Math.min(2, positions - 1)].flatMap(shared =>
+      [0, Math.min(1, positions - 1 - shared), positions - 1 - shared].map(others => `${shared} ${others}`)))]
+      .map(pair => pair.split(' ').map(Number))) {
+      for (const reducing of [true, false]) {
+        // what the close consists of at least, with the table that holds its market
+        const whole = closing({positions, others, shared, reducing});
+        const {lookupTable} = await withTable(whole);
+        const least = whole.least(await whole.close({...COIN, lookupTable}));
+        const listed = whole.accounts.get(lookupTable).data;
+        for (const state of ['ok', 'deactivated', 'missing']) {
+          for (const age of [0n, 1n, 150n, 151n]) {
+            const made = closing({positions, others, shared, reducing, age});
+            const data = Buffer.from(listed);
+            if (state === 'deactivated') data.writeBigUInt64LE(5n, 4);
+            if (state !== 'missing') made.accounts.set(lookupTable, {owner: ALT_PROGRAM, data});
+            const named = JSON.stringify({positions, others, shared, reducing, state, age: String(age)});
+            const holds = fits(least, WALLET, 0, state === 'ok' ? [{key: lookupTable, addresses: decodeLookupTable(data)}] : undefined);
+            let built;
+            try {
+              built = await made.close({...COIN, lookupTable});
+            } catch (error) {
+              assert.match(error.message, /does not fit in one transaction with the new look/, named);
+              assert.ok(!holds, `a form with the look fits: ${named}`);
+              seen.refused += 1;
+              continue;
+            }
+            assert.ok(fits(built.instructions, WALLET, 0, built.tables), named);
+            assert.equal(made.carries(built), holds, `the selected look: ${named}`);
+            const trade = built.instructions.find(ix => ix.programId === SITE.core && ix.data[0] === 23);
+            assert.deepEqual(orderOf(trade.data, 0), {contracts: 1n, limit: 101n}, named);
+            seen[made.carries(built) ? 'looked' : 'unlooked'] += 1;
+          }
+        }
+      }
+    }
+  }
+  assert.ok(seen.looked > 100 && seen.unlooked > 0 && seen.refused > 0, JSON.stringify(seen));
+});
+
+test('a look that does not fit and a source that gives none are two answers', async () => {
+  const full = closing({positions: 8, reducing: false});
+  await assert.rejects(full.close(COIN), /does not fit in one transaction with the new look of the pool price/);
+  const silent = closing({sourceless: true, age: 151n});
+  const built = await silent.close(COIN);
+  assert.ok(!silent.carries(built));
+  assert.ok(built.summary.some(line => /no new look of the pool price can be taken now/.test(line.does ?? '')));
+});
+
+test('a new lookup table is funded as the one account that it is', async () => {
+  const made = closing();
+  const {funding, summary} = await transaction(COIN, made.node, WALLET, 'lookup-table', {market: made.selected.market});
+  const added = summary.reduce((sum, {does}) => sum + Number(/^adds (\d+) addresses/.exec(does)?.[1] ?? 0), 0);
+  assert.ok(added > 0);
+  assert.deepEqual(funding.map(({lamports}) => lamports), [await made.node.rent(56 + 32 * added)]);
 });

@@ -10,8 +10,8 @@ import {SLIPPAGE_BPS, REDEEM_FLAGS, depositLimit, redemptionLimits, resolvedRede
 import {TOO_LARGE} from './packet.mjs';
 import {pricedAtLook} from './pool-snapshot.mjs';
 import {Incomplete, newest, readable} from './reads.mjs';
-import {depthLines, depthsOf, priceSource} from './price-steps.mjs';
-import {behindPrices, need, refusal, sourceSteps, withPrices} from './refreshed.mjs';
+import {depthLines, depthsOf, instructionsOf, looksOf, priceSource} from './price-steps.mjs';
+import {behindPrices, need, refusal, withPrices} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
 import {MARK_BEHIND, NO_LOOK, refuseOther, requestFor, sameRequest} from './requests.mjs';
 import {balance, readInputs, tokenAccountOf, usable} from './site.mjs';
@@ -87,16 +87,16 @@ const NO_LOOK_NOW = 'the pool of the coin cannot be looked at now, or shows no p
  * record and the crank bring no look. Else `code` is the refusal and `reason` says it.
  */
 export async function executionPlan(site, node, wallet, pool, {steps, old}, execution) {
-  const look = sourceSteps(site, steps);
+  const look = looksOf(steps);
   const now = await behindPrices(site, node, wallet, look, execution);
-  if (now.code === null) return {code: null, prefix: now.prefix, instructions: [...now.prefix, ...execution]};
+  if (now.code === null) return {code: null, prefix: now.prefix, instructions: [...instructionsOf(now.prefix), ...execution]};
   const lookless = pricedAtLook(pool) && !look.length;
   if (now.code === NO_LOOK || (lookless && now.code === MARK_BEHIND)) return {code: now.code, reason: old ? `${NO_LOOK_NOW} (${old})` : NO_LOOK_NOW};
   if (steps.length > look.length) {
     // Only simulated together, to tell whether the price is what is missing.
-    const {code} = await node.simulate([...steps, ...execution], wallet, []);
+    const {code} = await node.simulate([...instructionsOf(steps), ...execution], wallet, []);
     if (code === null || code === MARK_BEHIND || (code === TOO_LARGE && now.code === MARK_BEHIND)) {
-      return {code: null, pricesFirst: PRICES_FIRST, instructions: steps};
+      return {code: null, pricesFirst: PRICES_FIRST, instructions: instructionsOf(steps)};
     }
   }
   return {code: now.code, reason: old ?? `the node refuses this now (${now.code}), with and without a new price`
@@ -189,7 +189,7 @@ export const POOL_COMMANDS = {
    */
   price: async (site, node, wallet, args, pool, view) => {
     const {steps} = await view.prices();
-    if (steps.length) return steps;
+    if (steps.length) return instructionsOf(steps);
     const source = await priceSource(node, pool.price);
     throw refusal(source?.pyth ? 'the Pyth publication cannot be copied: it is too old, or not newer than the stored one'
       : ['the pool cannot be looked at now: nothing to send', ...depthLines(await depthsOf(node, pool.price))].join('\n'));

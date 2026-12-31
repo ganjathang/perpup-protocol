@@ -27,25 +27,65 @@ const RECORD = {magic: ['u64', 0], kind: ['u8', 8], publishTime: ['i64', 93], so
   venueA: ['u8', 233], venueB: ['u8', 234], flags: ['u8', 9], depth: ['u8', 235], hopDepth: ['u8', 236]};
 const PYTH_PUBLISHED = {publishTime: ['i64', 93]};
 
-/** The price account at `key` with the instruction of its source, or null when the account is no price record. */
-export async function priceSource(node, key) {
-  const [account] = await node.load([key]);
-  if (account?.data.length !== PRICE_SIZE) return null;
-  const record = fields(RECORD, account.data);
-  const pyth = record.kind === 2;
-  const sources = pyth ? [] : [[record.sourceA, record.venueA],
-    ...(record.kind === 1 ? [[record.sourceB, record.venueB]] : [])];
-  const pools = [];
-  for (const [address, venue] of sources) {
-    const [found] = await node.load([address]);
-    const pool = found && {address, venue, owner: found.owner, data: found.data};
-    if (!pool || !poolAccounts(pool)) return {pyth, record, instruction: null};
-    pools.push(pool);
+/**
+ * The sources of the price accounts at `keys`: a map of each key whose account is a price record to
+ * `{pyth, record, instruction, pools, slot}`, `instruction` being null where a pool cannot be read. The records are read
+ * first, then every pool that they name, all in one answer of the node. What depends on a pool, the address of its bin
+ * array, is taken from that answer, and `slot` is its slot (that of the records where there is no pool to read).
+ */
+export async function priceSources(node, keys) {
+  const found = new Map();
+  if (!keys.length) return found;
+  const accounts = await node.load(keys);
+  const records = keys.flatMap((key, i) => {
+    const account = accounts[i];
+    if (account?.data.length !== PRICE_SIZE) return [];
+    const record = fields(RECORD, account.data);
+    const sources = record.kind === 2 ? [] : [[record.sourceA, record.venueA],
+      ...(record.kind === 1 ? [[record.sourceB, record.venueB]] : [])];
+    return [{key, record, sources, priceProgram: account.owner}];
+  });
+  const addresses = [...new Set(records.flatMap(({sources}) => sources.map(([address]) => address)))];
+  const read = addresses.length ? await node.load(addresses) : [];
+  const at = new Map(addresses.map((address, i) => [address, read[i]]));
+  for (const {key, record, sources, priceProgram} of records) {
+    const pyth = record.kind === 2;
+    const pools = sources.map(([address, venue]) => {
+      const account = at.get(address);
+      return account && {address, venue, owner: account.owner, data: account.data};
+    });
+    const slot = (addresses.length ? read.slot : accounts.slot) ?? 0n;
+    if (pools.some(pool => !pool || !poolAccounts(pool))) {
+      found.set(key, {pyth, record, instruction: null, slot});
+      continue;
+    }
+    const named = {priceProgram, price: key};
+    const instruction = pyth ? refreshPyth({...named, source: record.sourceA})
+      : refreshPrice({...named, pool: pools[0], hop: pools[1]});
+    found.set(key, {pyth, record, instruction, pools, slot});
   }
-  const at = {priceProgram: account.owner, price: key};
-  const instruction = pyth ? refreshPyth({...at, source: record.sourceA})
-    : refreshPrice({...at, pool: pools[0], hop: pools[1]});
-  return {pyth, record, instruction, pools};
+  return found;
+}
+
+/** `priceSources` for the one price account at `key`, or null when it is no price record. */
+export const priceSource = async (node, key) => (await priceSources(node, [key])).get(key) ?? null;
+
+/**
+ * A look travels as `{price, instruction, slot, pyth}`: the price account, the step of its source and the slot of the
+ * reading that it was built from. Every other step is `{market, instruction}`. What a step is, is told by these names and
+ * never by the shape of its instruction.
+ */
+export const instructionsOf = steps => steps.map(step => step.instruction);
+/** The looks among the steps: those of the price sources, without the records and the cranks. */
+export const looksOf = steps => steps.filter(step => step.price);
+
+/** For each price account the look of the newest slot among all that are given; of two of one slot the later. */
+export function newestLooks(...maps) {
+  const newest = new Map();
+  for (const looks of maps) {
+    for (const [price, look] of looks) if (!newest.has(price) || look.slot >= newest.get(price).slot) newest.set(price, look);
+  }
+  return newest;
 }
 
 /**
@@ -120,33 +160,43 @@ async function adapterOf(site, node, address, market) {
 }
 
 /**
- * `{steps, old}` for the active markets of `markets` (each `{address, ...readMarket}`): the instructions that go ahead of
- * whatever needs their price, and why a price cannot be had, or null. `own` is the market a command is about.
+ * `{steps, looks, old}` for the active markets of `markets` (each `{address, ...readMarket}`): the steps that go ahead of
+ * whatever needs their price, the looks that were built, whether or not the node takes them, by price account, and why a
+ * price cannot be had, or null. `own` is the market a command is about, `also` a price account whose look is wanted in any
+ * case. All looks are built from one reading (`priceSources`), one for each price account.
  */
-export async function priceSteps(site, node, wallet, markets, own) {
+export async function priceSteps(site, node, wallet, markets, own, also) {
   const steps = [];
   const reasons = [];
   const active = markets.filter(market => market.state === 'active');
-  if (!active.length) return {steps, old: null};
-  const {slot, now} = await node.clock();
-  const takes = async instruction => (await node.simulate([...steps, instruction], wallet, [])).code === null;
+  const clock = active.length ? await node.clock() : null;
+  const priced = [];
   for (const market of active) {
-    if (market.address !== own && slot - market.lastOracleSlot <= OTHERS_AFTER_SLOTS) continue;
+    if (market.address !== own && clock.slot - market.lastOracleSlot <= OTHERS_AFTER_SLOTS) continue;
     const adapter = await adapterOf(site, node, market.address, market);
-    const source = adapter && await priceSource(node, adapter.feedAccount);
+    if (adapter) priced.push({market, adapter});
+  }
+  const sources = await priceSources(node, [...new Set([...priced.map(({adapter}) => adapter.feedAccount), ...(also ? [also] : [])])]);
+  const looks = new Map([...sources].filter(([, source]) => source.instruction)
+    .map(([price, {instruction, slot, pyth}]) => [price, {price, instruction, slot, pyth}]));
+  const takes = async instruction => (await node.simulate([...instructionsOf(steps), instruction], wallet, [])).code === null;
+  for (const {market, adapter} of priced) {
+    const source = sources.get(adapter.feedAccount);
     if (!source) continue;
-    if (source.instruction && await takes(source.instruction)) steps.push(source.instruction);
+    // markets on one price account share the look of it: what one packet holds once, it does not hold twice
+    const look = looks.get(adapter.feedAccount);
+    if (look && !steps.includes(look) && await takes(look.instruction)) steps.push(look);
     const at = {adapterProgram: site.adapterProgram, adapterState: adapter.address, oracleAuthority: market.oracleAuth};
     let current = false;
     for (const instruction of [recordPrice({...at, adapter: adapter.address, feed: adapter.feedAccount, format: PRICE_RECORD}),
       lp.refreshIfStale({wrapper: site.wrapper, core: site.core, market: market.address}, at)]) {
       current = await takes(instruction);
-      if (current) steps.push(instruction);
+      if (current) steps.push({market: market.address, instruction});
     }
     if (!current) {
-      const reason = await tooOld(node, source, market.address, now);
+      const reason = await tooOld(node, source, market.address, clock.now);
       if (reason) reasons.push(reason);
     }
   }
-  return {steps, old: reasons.join('; ') || null};
+  return {steps, looks, old: reasons.join('; ') || null};
 }

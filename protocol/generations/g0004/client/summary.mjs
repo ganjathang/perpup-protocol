@@ -302,7 +302,10 @@ export async function describe(site, node, instructions, {released = false, term
       const added = created ? 0 : Number(data.readBigUInt64LE(4));
       summary.push({...scope, ...step(created ? 'creates a lookup table that you can deactivate and close later'
         : `adds ${added} addresses to the lookup table`, {table: key(0)})});
-      accounts.push(funds(`lookup table ${key(0)}`, created ? 56 : 32 * added));
+      // one account, and one rent: what the same packet writes into the table that it creates adds to its size
+      const table = accounts.find(account => account.for === `lookup table ${key(0)}`);
+      if (table) table.size += 32 * added;
+      else accounts.push(funds(`lookup table ${key(0)}`, created ? 56 : 32 * added));
       continue;
     }
     const read = tables.has(programId) || released || !await readsPrice(node, instruction) ? tables.get(programId)?.[data[0]]

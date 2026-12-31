@@ -10,7 +10,8 @@
 # by default to half the processors and half the memory. --dev does not repeat a step whose inputs are unchanged since
 # an earlier --dev run. It is not the release check: that is a run without it, which starts from clean outputs.
 # PERPUP_CLUSTER names the entry of sources/clusters.json whose addresses the price program compiles in; mainnet unless
-# named. The programs of another cluster go to a folder that carries its name, and cluster.log says which it is.
+# named. The programs of another cluster go to a folder that carries its name, cluster.log says which it is, and
+# client/ beside them is the client with that cluster's addresses.
 # With PERPUP_REPLAY=1 the main theorems of every program are then exported and checked again by two kernels, which needs a
 # clean nanoda_lib checkout at the pin of ../replay.sh in <work directory>/nanoda.
 # Writes outside this folder: the upstream checkout, a Lean toolchain if none is on PATH and the build files in the
@@ -61,8 +62,8 @@ read_version lean_version next.toolchain.lean
 upstream="$work/percolator-lean"
 svm="$upstream/.lake/packages/lean-svm"
 cluster="${PERPUP_CLUSTER:-mainnet}"
-# The manifest is checked before anything is built.
-node "$here/sources/cluster.mjs" client "$cluster" /dev/null
+# The manifest is checked before anything is built, and so is that the client of the cluster can be delivered.
+node "$here/sources/deliver.mjs" --check "$cluster"
 suffix=''
 if [[ "$cluster" != mainnet ]]; then suffix="-$cluster"; fi
 out="$protocol/.build/generations/g0004/components$suffix"
@@ -362,23 +363,30 @@ done
 for module in Meta Core OracleAdapter Token Bytes EmitTables CoreProofs OracleAdapterProofs; do
   module_job "$stage/interface:$lean_path" "$interface" "$stage/interface" "PerpUpG0004/$module"
 done
-# `Emit.lean` writes the tables and calls; `Decode.lean` reads the recorded accounts with upstream's decoders.
+# `Emit.lean` writes the tables and calls; `Decode.lean` reads the recorded accounts with upstream's decoders;
+# `QuoteVectors.lean` quotes with the matcher's own `compute`, for the client's copy of the rule.
+# written <LEAN_PATH> <root of the sources> <file> <fixture>
 written() {
-  local source="$1" fixture="$2"
-  LEAN_PATH="$stage/interface:$lean_path" PERPUP_KEYS="$fixtures/keys.json" PERPUP_ACCOUNTS="$fixtures/accounts.json" \
-    lean -R "$interface" "$interface/$source" >"$stage/$fixture"
+  local path="$1" root="$2" source="$3" fixture="$4"
+  LEAN_PATH="$path" PERPUP_KEYS="$fixtures/keys.json" PERPUP_ACCOUNTS="$fixtures/accounts.json" \
+    lean -R "$root" "$root/$source" >"$stage/$fixture"
   if ! cmp -s "$stage/$fixture" "$fixtures/$fixture"; then
     cp "$stage/$fixture" "$work/$fixture"
     echo "client/fixtures/$fixture differs from what Lean writes now, see $work/$fixture" >&2
     exit 1
   fi
 }
+# written_job <LEAN_PATH> <root of the sources> <file> <fixture> <needed modules> <further inputs>
 written_job() {
-  job "$2" "$stage/interface:$lean_path" "$stage/$2" "$interface/$1" '' \
-    "$fixtures/keys.json"$'\x1f'"$fixtures/accounts.json"$'\x1f'"$fixtures/$2" written "$1" "$2"
+  local inputs="$fixtures/$4"
+  [[ -z "$6" ]] || inputs="$6"$'\x1f'"$inputs"
+  job "$4" "$1" "$stage/$4" "$2/$3" "$5" "$inputs" written "$1" "$2" "$3" "$4"
 }
-written_job Emit.lean lean.json
-written_job Decode.lean decoded.json
+recorded="$fixtures/keys.json"$'\x1f'"$fixtures/accounts.json"
+written_job "$stage/interface:$lean_path" "$interface" Emit.lean lean.json '' "$recorded"
+written_job "$stage/interface:$lean_path" "$interface" Decode.lean decoded.json '' "$recorded"
+written_job "$matcher_path" "$matcher" QuoteVectors.lean quotes.json \
+  'PerpUpG0004.Matcher.Policy PerpUpG0004.Matcher.Layout PerpUpG0004.Matcher.Program' ''
 # A proof file that no job above reads would never be checked.
 check_inventory "$here/sources" "$programs/PerpUpG0004"
 
@@ -445,6 +453,8 @@ for fault in $faults; do built+=("faults/fault_$fault.so"); done
 built+=(cluster.log)
 if (( ! dry )); then printf '%s\n' "$cluster" >"$stage/components/cluster.log"; fi
 run publish "$stage/components" "$out" "${built[@]}"
+# The client that belongs to these programs: the one with the cluster's addresses.
+run node "$here/sources/deliver.mjs" "$cluster" "$out/client"
 if (( dev && ! dry )); then
   echo 'DEVELOPMENT MODE: done. This was not the release check; run build.sh without --dev for that.'
 fi

@@ -9,6 +9,7 @@
 -/
 import PerpUpG0004.Wrapper.LpCalls
 import PerpUpG0004.Wrapper.LpRules
+import PerpUpG0004.Wrapper.LpAssert
 
 open LeanSVM
 
@@ -26,9 +27,15 @@ namespace PerpUpG0004.Wrapper
 
 /-! The bindings are judged in the order of the positions (1405). -/
 
+/-- While the pool's market is not gone, the pool's account is a portfolio of the release's DEX in Core, by its owner,
+its length, its marker and its DEX. -/
+@[noinline] def requirePoolPortfolio (block p : Ptr) : SolanaM Unit := do
+  if (← marketStatus (← acc block Blk.market) p) != marketGone then requirePortfolio (← acc block Blk.portfolio)
+
 @[noinline] def marketBindings (block p : Ptr) : SolanaM Unit := do
   requireKey (← acc block Blk.market) (p + Pool.market) errPosition
   requireKey (← acc block Blk.portfolio) (p + Pool.portfolio) errPosition
+  requirePoolPortfolio block p
 
 /-- From the reward recipient to Core. The recipient has no field in the pool: its address follows from
     the pool and the stored bump. -/
