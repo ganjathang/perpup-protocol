@@ -87,12 +87,12 @@ export async function pricesFor(site, node, wallet, portfolios, own) {
  * the node takes as `{prefix, code, accounts}`, else the first of all. A market that was cranked in this slot keeps its
  * mark, so a newer look or record would leave the price account or the Adapter apart from it. `whole` is what would be
  * signed behind the price steps, where that is more than is simulated: a form that does not fit with it is left out, and
- * `oversized` says so where no other one passes. `keeps` says which of the three prefixes may be used at all.
+ * `oversized` says so where no other one passes.
  */
-export async function behindPrices(site, node, wallet, steps, rest, addresses = [], whole = rest, tables, keeps = () => true) {
+export async function behindPrices(site, node, wallet, steps, rest, addresses = [], whole = rest, tables) {
   const look = sourceSteps(site, steps);
   let first, oversized = false;
-  for (const prefix of [steps, look, []].filter((prefix, i, all) => !i || prefix.length < all[i - 1].length).filter(keeps)) {
+  for (const prefix of [steps, look, []].filter((prefix, i, all) => !i || prefix.length < all[i - 1].length)) {
     if (!fits([...prefix, ...whole], wallet, 0, tables)) {
       oversized = true;
       continue;

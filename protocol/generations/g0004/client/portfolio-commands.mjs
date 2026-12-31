@@ -7,13 +7,14 @@ import {withRefreshes} from './attempt.mjs';
 import * as core from './instructions/core.mjs';
 import * as lp from './instructions/lp.mjs';
 import {lineOf} from './lines.mjs';
+import {TOO_LARGE, fits} from './packet.mjs';
 import {SIDE} from './core-accounts.mjs';
 import {encodeBase58} from '../../../../client/lib/solana.mjs';
-import {createTable, readTable, tableAddresses, tableAt, tableSize} from './close-table.mjs';
+import {createTable, tableAddresses, tableAt, tableSize} from './close-table.mjs';
 import {recordPrice} from './instructions/adapter.mjs';
 import {PRICE_RECORD, priceSource} from './price-steps.mjs';
 import {AROUND_TRADE} from './portfolio-assert.mjs';
-import {CORE_INSOLVENT, liquidation, behindPrices, need, ownPortfolio, portfolioAfter, portfolioOf, pricesFor, refresh, refusal, refreshed, unrefreshed, withdrawable, withPrices} from './refreshed.mjs';
+import {CORE_INSOLVENT, liquidation, need, ownPortfolio, portfolioAfter, portfolioOf, pricesFor, refresh, refusal, refreshed, sourceSteps, unrefreshed, withdrawable, withPrices} from './refreshed.mjs';
 import {tokenAccountOf} from './site.mjs';
 
 function marketOf(found) {
@@ -88,32 +89,54 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   const look = source && !source.pyth ? source.instruction : null;
   const isLook = step => step.programId === look?.programId && step.keys[0].pubkey === pool.price;
   // Two different answers. A look that the node refuses by itself can stand in no transaction: then the matcher's rule
-  // decides, which takes the close on the mark once the last recorded look is older than its window. Any other look has
-  // to be in the transaction, and where no form holds it that is what is said.
+  // decides, which takes the close on the mark once the last recorded look is older than its window.
   const sourceless = Boolean(look) && (await node.simulate([look], wallet, [])).code !== null;
-  const keeps = sourceless || !look ? () => true : prefix => prefix.some(isLook);
-  const ahead = !look || sourceless || seen.steps.some(isLook) ? seen.steps : [look, ...seen.steps];
+  const lookable = Boolean(look) && !sourceless;
+  const ahead = !lookable || seen.steps.some(isLook) ? seen.steps : [look, ...seen.steps];
   const reducing_ = check.length > 0 && !line.adds(theirHolding, {buys, quantity});
-  // Every form that may be signed, the ones that hold the assertions first. A close that only reduces can go without
+  // Every body that may be signed, the one that holds the assertions first. A close that only reduces can go without
   // them, since the trade itself holds the quantity, the price limit and "only reduce".
   const bodies = [{body: without}, ...(reducing_ ? [{body: trades, unasserted: true}] : [])];
-  const forms = bodies.flatMap(body => [body, ...(check.length && site.lookupTable ? [{...body, table: true}] : [])]);
-  let table;
-  // The first form whose packet holds what it has to carry, or the last one tried.
-  let lookup, form, tried;
-  for (const one of forms) {
-    form = one.table ? {...one, tables: [lookup ??= await readTable(node, site.lookupTable)]} : one;
-    tried = await behindPrices(site, node, wallet, ahead, [...check, ...fresh, ...trades(new Set())], [portfolio, market],
-      [...check, ...fresh, ...form.body(new Set())], form.tables, keeps);
-    if (tried.code === null || !tried.oversized) break;
-  }
-  const {tables} = form;
+  // A table that is not in use is one way less to fit, and nothing else.
+  const table = check.length && site.lookupTable ? await tableAt(node, site.lookupTable) : null;
+  // What goes ahead of the close: the steps of every market, or of this close's own alone, each with the record and the
+  // crank or as the look alone.
+  const own = steps => steps.filter(ix => ix.keys.some(meta => meta.pubkey === pool.price || meta.pubkey === pool.adapterState));
+  const prefixesOf = steps => [steps, sourceSteps(site, steps), own(steps), sourceSteps(site, own(steps))];
+  const unlooked = ahead.filter(ix => !isLook(ix));
+  const search = async (forms, rest, addresses) => {
+    const candidates = prefixes => forms.flatMap(form => prefixes.flatMap(prefix => [undefined, ...(table ? [[table]] : [])]
+      .map(tables => ({...form, prefix, tables}))));
+    const fitting = list => list.filter(one => fits([...one.prefix, ...check, ...fresh, ...one.body(new Set())], wallet, 0, one.tables));
+    // The close's own look is never given up for the sake of another step: it goes without it only where no form holds it.
+    let list = candidates(lookable ? prefixesOf(ahead) : [...prefixesOf(ahead), []]);
+    let held = fitting(list);
+    let oversized = held.length < list.length;
+    if (lookable && !held.length) {
+      list = candidates([...prefixesOf(unlooked), []]);
+      held = fitting(list);
+    }
+    let first;
+    const asked = new Set();
+    for (const one of held) {
+      // the same packet is not asked twice where two forms differ only in what is not simulated
+      const wire = JSON.stringify([one.prefix.map(ix => ahead.indexOf(ix)), Boolean(one.tables)]);
+      if (asked.has(wire)) continue;
+      asked.add(wire);
+      const answer = {...one, ...await node.simulate([...one.prefix, ...rest], wallet, addresses, one.tables)};
+      if (answer.code === null) return answer;
+      first ??= answer;
+    }
+    return first ? {...first, oversized} : {...forms[0], prefix: [], code: TOO_LARGE, accounts: [], oversized};
+  };
+  const tried = await search(bodies, [...check, ...fresh, ...trades(new Set())], [portfolio, market]);
+  const {tables} = tried;
   const steps = [...tried.prefix, ...check];
   if (tried.code !== null) {
     // The same order at any price tells whether the named limit alone stands in the way. It is only simulated, without the
     // assertions that would be signed beside it, so that their size does not hide the answer.
-    const alone = worst => behindPrices(site, node, wallet, ahead, [...check, ...fresh, ...trades(new Set(), worst)], [portfolio],
-      undefined, tables, keeps);
+    const alone = worst => search([{body: closed => trades(closed, worst)}], [...check, ...fresh, ...trades(new Set(), worst)],
+      [portfolio]);
     if ((await alone(buys ? ANY_PRICE : 1n)).code === null && (await alone(limit)).code !== null) {
       throw refusal(`your price limit of ${limit} refuses this close: the pool ${buys ? 'asks more' : 'pays less'} now. `
         + 'Nothing is sent and the limit stays as you named it: name another --limit, or wait');
@@ -134,7 +157,7 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   const after = leavesOf(tried);
   if (after.side !== expected.side || after.quantity !== expected.quantity) {
     // What the pool takes is told only of a simulation that itself holds the position against `before` ahead of the trade.
-    const bound = await node.simulate([...steps, ...fresh, ...(form.unasserted ? [] : [assert(AROUND_TRADE.before, before)]),
+    const bound = await node.simulate([...steps, ...fresh, ...(tried.unasserted ? [] : [assert(AROUND_TRADE.before, before)]),
       ...trades(new Set())], wallet, [portfolio, market], tables);
     if (bound.code !== null) throw refusal('the position or the price moved in between: nothing is signed, ask again');
     const left = leavesOf(bound);
@@ -143,13 +166,14 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
     if (takes <= 0n || takes >= quantity) throw refusal('the trade does not come out as told: nothing is signed, ask again');
     throw refusal(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`, {takes});
   }
-  return Object.assign([...steps, ...fresh, ...form.body(new Set())],
-    {market, steps, refreshes, body: form.body, clears: expected.side === SIDE.none,
+  const bare = sourceless || (lookable && !tried.prefix.some(isLook));
+  return Object.assign([...steps, ...fresh, ...tried.body(new Set())],
+    {market, steps, refreshes, body: tried.body, clears: expected.side === SIDE.none,
       adds: line.adds(theirHolding, {buys, quantity}), ...(tables && {tables}),
-      ...(sourceless && {unlooked: 'no new look of the pool price can be taken now: the pool goes by the last recorded one, '
-        + 'and prices on the mark once that is older than 150 slots'}),
+      ...(bare && {unlooked: `${sourceless ? 'no new look of the pool price can be taken now' : 'no form of this close holds a new look'}`
+        + ': the pool goes by the last recorded one, and prices on the mark once that is older than 150 slots'}),
       // What still holds the trade where no assertion does.
-      ...(form.unasserted && {binds: [`at most ${quantity} contracts`, `no price worse than ${limit}`,
+      ...(tried.unasserted && {binds: [`at most ${quantity} contracts`, `no price worse than ${limit}`,
         'only reduces: never past flat', 'no trading fee: Core charges none for closing']})});
 }
 
