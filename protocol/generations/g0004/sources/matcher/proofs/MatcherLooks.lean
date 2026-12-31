@@ -578,6 +578,110 @@ theorem has_checks (is : m.entrypoint = PerpUpG0004.Matcher.entry) (notSystem : 
     obtain ⟨ds, checks⟩ := known ⟨by rw [← same]; exact there.own, by rw [← same]; exact there.marker⟩
     exact ⟨ds, .time checks slot accts⟩
 
+/-! ### The settings since `Init` -/
+
+/-- The context `x` has the settings that the data `ix` of an `Init` name. -/
+structure Named (ix : ByteArray) (x : Context) : Prop where
+  portfolio : x.portfolio = byteArrayReadPubkey ix 8
+  marketId : x.marketId = byteArrayReadU64 ix 40
+  depth : x.depth = byteArrayReadU64 ix 48
+  halfSpread : x.halfSpread = byteArrayReadU64 ix 56
+  skew : x.skew = byteArrayReadU64 ix 64
+  slope : x.slope = byteArrayReadU64 ix 72
+  maxOi : x.maxOi = byteArrayReadU64 ix 80
+  baseCapacity : x.baseCapacity = byteArrayReadU64 ix 88
+  adapter : x.adapter = byteArrayReadPubkey ix 96
+
+theorem check_names (d : Attempt PerpUpG0004.Matcher.entry 3 5) (ok : d.ok) {ix : ByteArray} (h : Named ix (ctxOf d)) :
+    Named ix (Context.readBytes (d.committed.acctOrEmpty (d.key 0)).data) := by
+  obtain ⟨-, ⟨_, -, -, wrote⟩, only, -, -⟩ := check_records d ok
+  rw [changed_committed d ok only]
+  dsimp only
+  rcases wrote with ⟨_, new⟩ | ⟨_, new⟩ <;>
+    (rw [new]; exact ⟨h.portfolio, h.marketId, h.depth, h.halfSpread, h.skew, h.slope, h.maxOi, h.baseCapacity, h.adapter⟩)
+
+theorem quote_names (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) {ix : ByteArray}
+    (h : Named ix (Context.readBytes (d.c.acctOrEmpty (d.key 0)).data)) :
+    Named ix (Context.readBytes (d.committed.acctOrEmpty (d.key 0)).data) := by
+  obtain ⟨a, _, data, only, _, _, size⟩ := quote_accepted d ok
+  have fields := Context.readBytes_set (d.c.acctOrEmpty (d.key 0)).data
+    [.header 0, .seq (byteArrayReadU64 d.ix 8), .price a.price, .qty a.qty] (Nat.le_of_eq size.symm)
+  rw [← data] at fields
+  simp only [List.foldl_cons, List.foldl_nil, Context.Put.apply] at fields
+  rw [changed_committed d ok only]
+  dsimp only
+  rw [fields]
+  exact ⟨h.portfolio, h.marketId, h.depth, h.halfSpread, h.skew, h.slope, h.maxOi, h.baseCapacity, h.adapter⟩
+
+/-- **A pool's settings stay as its `Init` named them**, after any history: whatever instructions of whatever programs ran, one
+accepted `Init` among them opened the context `k`, and pool account, market, Adapter and the six numbers of the rule are those in
+its data. With `has_checks` this is so for every context of the program. -/
+theorem settings_from_init {c₀ c : Chain} {k : Pubkey} {es : List TxEntry}
+    {ds : List (Attempt PerpUpG0004.Matcher.entry 3 5)} (checks : Checks m p o c₀ k es c ds) :
+    ∃ d : Attempt PerpUpG0004.Matcher.entry 0 1, Called m p o d ∧ d.key 0 = k ∧ entryOf d ∈ es ∧
+      Named d.ix (Context.readBytes (c.acctOrEmpty k).data) := by
+  suffices all : (c.acctOrEmpty k).owner = m.progId ∧ (c.acctOrEmpty k).lamports ≠ 0 ∧
+      ∃ d : Attempt PerpUpG0004.Matcher.entry 0 1, Called m p o d ∧ d.key 0 = k ∧ entryOf d ∈ es ∧
+        Named d.ix (Context.readBytes (c.acctOrEmpty k).data) from all.2.2
+  induction checks with
+  | opened d path call key =>
+    subst key
+    obtain ⟨_, _, _, _, portfolio, marketId, _, depth, halfSpread, skew, slope, maxOi, baseCapacity, adapter,
+      _, _, _, _, _, _, _, _, _, _, only, _⟩ := init_accepted d call.ok
+    have now := changed_committed d call.ok only
+    have own : (d.c.acctOrEmpty (d.key 0)).owner = d.pid := by
+      obtain ⟨_, _, specs, -⟩ := d.met (fun _ => initHandler) table init_row init_safe init_bounded call.ok (by decide) unique
+      exact ((d.sat_record 0 freshSpec rfl rfl rfl rfl (UInt64.le_refl _)).mp (specs _ (List.Mem.head _))).2.2.2.1
+    refine ⟨by rw [now]; exact own.trans call.pid, by rw [now]; exact only.1, d, call, rfl,
+      List.mem_append_right _ (List.Mem.head _), ?_⟩
+    rw [now]
+    exact ⟨portfolio, marketId, depth, halfSpread, skew, slope, maxOi, baseCapacity, adapter⟩
+  | @checked es ds d _ call key ih =>
+    subst key
+    obtain ⟨own, _, i, opened, at_, member, named⟩ := ih
+    obtain ⟨own', live, -⟩ := check_leaves d call.ok
+    exact ⟨own'.trans own, live, i, opened, at_, List.mem_append_left _ member, check_names d call.ok named⟩
+  | @elsewhere op n es ds d _ call which away ih =>
+    obtain ⟨own, live, i, opened, at_, member, named⟩ := ih
+    by_cases here : d.key 0 = k
+    · obtain rfl := away.resolve_right (not_not_intro here)
+      obtain rfl : n = 2 := by
+        rcases which with ⟨no, _⟩ | ⟨_, is⟩ | ⟨no, _⟩
+        · exact absurd no (by decide)
+        · exact is
+        · exact absurd no (by decide)
+      subst here
+      obtain ⟨own', live', -⟩ := quote_leaves d call.ok
+      exact ⟨own'.trans own, live', i, opened, at_, List.mem_append_left _ member, quote_names d call.ok named⟩
+    · have others : d.OnlyChanges [d.key 0] := by
+        rcases which with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, others⟩ := init_accepted d call.ok
+          exact others
+        · obtain ⟨_, _, _, _, others, _⟩ := quote_accepted d call.ok
+          exact others
+        · obtain ⟨_, _, _, others, _⟩ := check_records d call.ok
+          exact others
+      rw [others k fun member => here (List.mem_singleton.mp member).symm]
+      exact ⟨own, live, i, opened, at_, List.mem_append_left _ member, named⟩
+  | @other c c' q es ds _ step ih =>
+    obtain ⟨own, live, i, opened, at_, member, named⟩ := ih
+    cases step.1 with
+    | other notOurs rules _ =>
+      obtain ⟨lam, more, get⟩ := rules.ownerRule k _ (PricePublish.some_of_live live) fun same => notOurs (same.symm.trans own)
+      have now : c'.acctOrEmpty k = { c.acctOrEmpty k with lamports := lam } := by
+        simp only [Chain.acctOrEmpty, get]
+      rw [now]
+      refine ⟨own, fun none_ => live (UInt64.toNat_inj.mp ?_), i, opened, at_, List.mem_append_left _ member, named⟩
+      change lam = 0 at none_
+      rw [none_] at more
+      exact Nat.le_zero.mp more
+  | reap _ ih =>
+    rw [Percolator.Oracles.Proofs.AdapterHistory.reaped ih.2.1]
+    exact ih
+  | @time c c' _ _ _ _ accts ih =>
+    rw [show c'.acctOrEmpty k = c.acctOrEmpty k by simp only [Chain.acctOrEmpty, accts]]
+    exact ih
+
 end
 end PerpUpG0004.Matcher.Proofs
 

@@ -179,7 +179,7 @@ in `PerpUpG0004/Matcher/`.
 | M4 Size | One quote that adds leaves the pool within `maxOi`, the market's ceiling, whatever its money and the mark have become; the steep part starts at `min(C, maxOi)`. | A3, A4 | `Policy.reach` | `quote_size_bound` (rule), `close_has_room` (rule, with Core's records); `limits.rs::openings_add_up_to_the_limit_only`, `the_steep_part_starts_at_the_capacity` | Per quote, not over a history of trades |
 | M5 Reach of the price | At every price that the price program can publish, from its lowest, the whole room is quoted if the half-spread of the addition fits Core's band, up to where a buyer's price would pass Core's highest; a fill that adds is quoted only after a `CheckMark` of its slot at that mark. | A3 | `Policy.ceilingTicks`, `Policy.quote` | `adding_quote_vouched`, `check_records` (call); `limits.rs::the_whole_room_is_quoted_at_the_lowest_published_price`, `the_last_marks_at_which_an_opening_is_quoted` | The reach is tested at the edges with the working values and the harness's band, not proved |
 | M6 Custody | The matcher holds no money and moves none: a call changes only the data of its own account and calls no program. | A5 | `quoteHandler` | `direct_call_writes_only_context` (call) | None known |
-| M7 No owner | Nobody can change a pool's settings, pause it or replace the rule after `Init`. | A5, A6 | `initHandler`, `rows` | `init_accepted`, `settings_stay`, `check_records` (call); `limits.rs::init_writes_once` | Stated per call, not over a history |
+| M7 No owner | Nobody can change a pool's settings, pause it or replace the rule after `Init`. | A5, A6 | `initHandler`, `rows` | `init_accepted`, `settings_stay`, `check_records` (call); `settings_from_init` (history); `limits.rs::init_writes_once` | None known |
 
 | Id | Assumption | Where |
 | --- | --- | --- |
@@ -223,6 +223,7 @@ Neither that check nor these theorems prove the compiled binary.
 | `split_saves_under_a_tick` | rule | At one mark, knee and recorded prices, the one fill is dearer than two adding fills by less than a tick per contract; nothing bounds how much cheaper it is. |
 | `reduce_always_quoted` | rule | A fill that reduces the pool and does not wait for a look is quoted at any price age and capacity and without an accepted mark, at most `h` from the mark (rounded up to a tick) and what a look of its slot lies on the taker's side. |
 | `init_accepted`, `settings_stay` | call | `Init` needs a fresh, signing account and settings that fit, writes what was sent and names no checked mark; an accepted quote leaves settings and check. |
+| `settings_from_init` | call | After any history of this program, the price program and the Adapter, with any other instructions in between, a context has the pool account, the market, the Adapter and the settings that the data of its `Init` named. |
 | `direct_call_writes_only_context` | call | Whoever calls `Quote`, only the context's data changes and no program is called. |
 | `check_takes_five`, `check_context`, `quote_context` | call | An accepted `CheckMark` has exactly five accounts. Its first account, and that of an accepted quote, belongs to this program, has the length of a context and starts with its mark. |
 
