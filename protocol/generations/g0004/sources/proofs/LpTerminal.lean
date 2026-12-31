@@ -21,6 +21,10 @@ open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots)
 
 instance (d v : UInt64) : Reads (terminalPayment d v) := by only_reads [terminalPayment]
+instance (a : UInt64) : Reads (requirePortfolio a) := by
+  have : ∀ q x y z w, Reads (keyIs q x y z w) := fun q x y z w => by only_reads [keyIs]
+  have : ∀ x, Reads (ownedByCore x) := fun x => by only_reads [ownedByCore]
+  only_reads [requirePortfolio]
 instance (b p : UInt64) : Reads (requireOwnerless b p) := by only_reads [requireOwnerless]
 
 section
@@ -221,6 +225,15 @@ theorem credited {amount : UInt64} (g : Goes k room K V (role s block 0) s z) (h
 end
 
 /-! ### RecoverOrphan -/
+
+/-- A recovery that passes its checks has seen the pool's account as a portfolio. -/
+theorem ownerless_portfolio {block p : UInt64} {s t : SvmState} (run : requireOwnerless block p s = .ok () t) :
+    ∃ a, requirePortfolio a t = .ok () t := by
+  unfold requireOwnerless at run
+  iterate 9 (obtain ⟨_, _, _, run⟩ := bind_ok.mp run)
+  obtain ⟨_, _, _, last⟩ := bind_ok.mp run
+  have same := reads last
+  exact ⟨_, same ▸ (same ▸ last : _)⟩
 
 /-- **`RecoverOrphan`** writes market, portfolio, fee escrow and vault, and counters of the pool. -/
 theorem orphan_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 12) (own : Near s program)
@@ -446,6 +459,7 @@ theorem redeemer_ok {arr data program p : UInt64} {s t : SvmState} (i : Input s 
     p = role s arr 1 + 88 ∧ Uses 368 s t ∧ settingOf t = settingOf s ∧ IsPool s (role s arr 1) program ∧
       (s.readU8 (role s arr 0 + 1) ≠ 0 ∧ nameOf s arr 10 = quoteMint) ∧
       Purse t (role s arr 13) (nameOf s arr 0) ∧
+      requirePortfolio (role s arr 4) t = .ok () t ∧
       ∃ status, knownMarket (role s arr 3) (role s arr 1 + 88) t = .ok status t ∧ status ≥ 2 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
@@ -495,9 +509,18 @@ theorem redeemer_ok {arr data program p : UInt64} {s t : SvmState} (i : Input s 
   obtain ⟨status, _, km, c3⟩ := bind_ok.mp c2
   obtain rfl := (reads km).symm
   obtain ⟨late, c4⟩ := past_require c3
-  obtain ⟨rfl, rfl⟩ := pure_ok.mp c4
-  exact ⟨rfl, u, (setting_ok bb).trans (setting_ok pl), isPool, ⟨signed, quote⟩, ⟨(k yes).1, (k yes).2.2.2.trans named⟩, status, km,
-    of_decide_eq_true late⟩
+  have c5 := past_acc c4
+  have four :=
+    ((behind (i.keep u.ran) (by decide)).2 3 (by decide)).trans (i.same u.ran 4 (by decide))
+  obtain ⟨_, _, pf, c6⟩ := bind_ok.mp c5
+  have same := reads pf
+  rw [same] at pf c6
+  obtain ⟨rfl, rfl⟩ := pure_ok.mp c6
+  refine ⟨rfl, u, (setting_ok bb).trans (setting_ok pl), isPool, ⟨signed, quote⟩, ⟨(k yes).1, (k yes).2.2.2.trans named⟩, ?_,
+    status, km, of_decide_eq_true late⟩
+  have e : t.readU64 (arr + 8 + 8 * Blk.portfolio) = role s arr 4 := four
+  rw [e] at pf
+  exact pf
 
 /-- After the checks, the claim and the fee settlement, market, portfolio, fee escrow and vault may have been written, and
     counters of the pool. -/
@@ -520,7 +543,7 @@ theorem swept_goes {arr data program p : UInt64} {s z1 z2 z3 : SvmState} {room :
     · exact sl j ((small rfl : ∀ j ∈ [(3 : UInt64), 4, 7, 9], j.toNat < 15) j m)
   have wr (j : UInt64) (m : j ∈ [(3 : UInt64), 4, 7, 9]) : Opens s arr 1 [3, 4, 7, 9] (role s arr j) := .inr ⟨j, m, rfl⟩
   obtain ⟨kp', km', kf'⟩ := keys_behind i (by decide) kp km kf
-  obtain ⟨rfl, u, set, -, -, -, status, known, late⟩ := redeemer_ok i ck (by omega)
+  obtain ⟨rfl, u, set, -, -, -, -, status, known, late⟩ := redeemer_ok i ck (by omega)
   have q1 := u.room
   have g1 : Goes 368 room (Slots s arr 15) (Opens s arr 1 [3, 4, 7, 9]) (role s (arr + 8) 0) s z1 :=
     .uses u set (housed_slots i spaced lens) top (by rw [e0]; exact i.acc 1 (by decide))

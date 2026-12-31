@@ -96,7 +96,7 @@ fn other_accounts(world: &World, p: &Pool) -> [(&'static str, Account); 4] {
 
 /// While the pool's market is not gone, every way out that reads the pool's account asks for a portfolio there: the
 /// fees, an execution, a redemption after the end and the recovery of what nobody owns. Each is taken with the
-/// account as Core made it. Once the market is gone it is not asked for.
+/// account as Core made it. Once the market is gone the fees do not ask for it.
 #[test]
 fn a_pool_portfolio_is_asked_for_while_the_market_stands() {
     let built: &[(&str, &str)] = &[];
@@ -148,11 +148,58 @@ fn a_pool_portfolio_is_asked_for_while_the_market_stands() {
         let ix = world.ix_recover_orphan(&p);
         paths(&world, "RecoverOrphan", ix.clone(), &[]);
         world.ok("RecoverOrphan", ix, &[]);
-        // gone: the same four paths without the question
+        // gone: the fees without the question
         world.close_market(&p);
         let marker = other_accounts(&world, &p)[2].1.clone();
         world.sim.set_constructed(p.portfolio, marker);
         world.ok("SettleFees, the market gone", world.ix_settle_fees(&p), &[]);
+    }
+}
+
+/// The two ways out that value the pool's account ask for a portfolio after the market is gone as well: each is refused
+/// with another account there and pays with the one that Core made.
+#[test]
+fn a_valuation_after_the_market_is_gone_asks_for_the_portfolio() {
+    let built: &[(&str, &str)] = &[];
+    let faulty = changed_build("closed_portfolio");
+    let replaced = [("WRAPPER", faulty.as_str())];
+    for (wrapper, holds) in [(built, true), (&replaced[..], false)] {
+        let (mut world, p) = World::graduated_with(wrapper);
+        world.wind_down(&p);
+        world.resolve(&p, &[]);
+        world.trader("dana", 50 * USDC);
+        world.donate(&p, "dana", false, 2 * USDC);
+        world.must(&[world.ix_settle_fees(&p)], &[]);
+        world.close_market(&p);
+        let paths = |world: &World, label: &str, ix: Instruction, signers: &[&Keypair]| {
+            for (what, account) in other_accounts(world, &p) {
+                let mut other = world.clone();
+                other.sim.set_constructed(p.portfolio, account);
+                other.refused(&format!("{label}, another {what}"), ix.clone(), signers, "Wrapper", 1472);
+            }
+        };
+        if !holds {
+            // the changed build pays with an account that is no portfolio by its marker
+            let marker = other_accounts(&world, &p)[2].1.clone();
+            world.sim.set_constructed(p.portfolio, marker);
+            let ix = world.ix_redeem_resolved(&p, "alice", world.held(&p, "alice"));
+            let out = send(&mut world, &[&wallet("alice")], &[compute_limit(1_400_000), ix]);
+            assert!(out.accepted, "closed_portfolio: {} from {}", out.error, out.program);
+            caught("closed_portfolio");
+            continue;
+        }
+        for user in ["alice", "bob", "carol"] {
+            if world.held(&p, user) == 0 {
+                continue;
+            }
+            let ix = world.ix_redeem_resolved(&p, user, world.held(&p, user));
+            paths(&world, "RedeemResolved, the market gone", ix.clone(), &[&wallet(user)]);
+            world.ok("RedeemResolved, the market gone", ix, &[&wallet(user)]);
+        }
+        let ix = world.ix_recover_orphan(&p);
+        paths(&world, "RecoverOrphan, the market gone", ix.clone(), &[]);
+        world.ok("RecoverOrphan, the market gone", ix, &[]);
+        assert_eq!(world.capital(&p), 0);
     }
 }
 

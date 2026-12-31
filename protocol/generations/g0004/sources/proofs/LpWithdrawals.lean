@@ -250,7 +250,7 @@ theorem no_share_by_resolved_redemption (i : Input s arr 15) (stack : 8192 ≤ s
     only_bind (NoMint.none _) fun _ z6 bn => only_bind (NoMint.none _) fun _ _ l9 => only_bind (NoMint.none _) fun _ _ sp =>
     only_bind (NoMint.none _) fun _ _ r3 => ?_
   have core := redeemer_core i ck (by omega)
-  obtain ⟨rfl, u, set, -, -, -, status, known, late⟩ := LpTerminal.redeemer_ok i ck (by omega)
+  obtain ⟨rfl, u, set, -, -, -, -, status, known, late⟩ := LpTerminal.redeemer_ok i ck (by omega)
   have q1 := u.room; have q1' := u.low
   have g1 : Stays 368 room (Slots s arr 15) s z1 := .uses (housed_slots i spaced lens) u set top
   have at1 (j : UInt64) (l : j.toNat < 12) : acct z1 (arr + 8) j = role s (arr + 8) j := ib.same u.ran j l

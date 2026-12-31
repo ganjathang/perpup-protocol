@@ -230,7 +230,7 @@ theorem terminal_meets (a : Agrees room fees) (i : Input s arr 15) (stack : 8192
     redeemResolvedWith fees arr data program s = .ok () t := by
   rw [holes.2.2.1] at run
   refine under run fun p z ck go => under go fun _ r cl go => fill a go fun v sf => ?_
-  obtain ⟨rfl, us, hs, -, -, -, status, known, late⟩ := LpTerminal.redeemer_ok i ck (by omega)
+  obtain ⟨rfl, us, hs, -, -, -, -, status, known, late⟩ := LpTerminal.redeemer_ok i ck (by omega)
   have q := us.room
   have b := LpTerminal.block_of ((behind i (by decide)).1.keep us.ran)
   have e (j : UInt64) (l : j.toNat < 12) : acct z (arr + 8) j = role s arr (j + 1) :=

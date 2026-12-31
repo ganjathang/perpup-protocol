@@ -140,6 +140,8 @@ export const FAULTS = {
     change: ['Query.check ((← Query.arg 0) == 0) Err.invalidInstructionData', 'Query.check true Err.invalidInstructionData'] },
   pool_portfolio: { tests: ['lp:a_pool_portfolio_is_asked_for_while_the_market_stands'], program: 'Wrapper', module: 'LpMarket',
     change: ['if (← marketStatus (← acc block Blk.market) p) != marketGone then requirePortfolio (← acc block Blk.portfolio)', 'pure ()'] },
+  closed_portfolio: { tests: ['lp:a_valuation_after_the_market_is_gone_asks_for_the_portfolio'], program: 'Wrapper', module: 'LpSettle',
+    change: ['requirePortfolio (← acc (arr + 8) Blk.portfolio)', 'pure ()'] },
   look_slot: inMatcher('Program', ['Math.select64 (r.lookSlot == slot) 1 0', 'Math.select64 (r.lookSlot != 0) 1 0']),
 };
 
