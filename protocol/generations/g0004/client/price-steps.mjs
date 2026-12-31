@@ -89,6 +89,11 @@ export async function depthsOf(node, key) {
 export const depthLines = depths => depths.map(({pool, depth, minimum}) =>
   `pool ${pool}: depth now ${depth}, least ${minimum || 'none'}${depth < minimum ? ': below it, no price until depth returns' : ''}`);
 
+/** Whether two instructions are the same in all that they say: the program, the data and each account with its use. */
+const identical = (one, other) => one.programId === other.programId && one.data.equals(other.data)
+  && one.keys.length === other.keys.length && one.keys.every((meta, i) => meta.pubkey === other.keys[i].pubkey
+    && meta.isSigner === other.keys[i].isSigner && meta.isWritable === other.keys[i].isWritable);
+
 /** Why the source gives no price that the programs take, or null. */
 async function tooOld(node, source, market, now) {
   let published = source.record.publishTime;
@@ -135,7 +140,9 @@ export async function priceSteps(site, node, wallet, markets, own) {
     const adapter = await adapterOf(site, node, market.address, market);
     const source = adapter && await priceSource(node, adapter.feedAccount);
     if (!source) continue;
-    if (source.instruction && await takes(source.instruction)) steps.push(source.instruction);
+    // markets on one price account share the look of it: what one packet holds once, it does not hold twice
+    const {instruction} = source;
+    if (instruction && !steps.some(step => identical(step, instruction)) && await takes(instruction)) steps.push(instruction);
     const at = {adapterProgram: site.adapterProgram, adapterState: adapter.address, oracleAuthority: market.oracleAuth};
     let current = false;
     for (const instruction of [recordPrice({...at, adapter: adapter.address, feed: adapter.feedAccount, format: PRICE_RECORD}),

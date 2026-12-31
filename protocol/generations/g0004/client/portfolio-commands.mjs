@@ -101,7 +101,9 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   const table = check.length && site.lookupTable ? await tableAt(node, site.lookupTable) : null;
   // What goes ahead of the close: the steps of every market, or of this close's own alone, each with the record and the
   // crank or as the look alone.
-  const own = steps => steps.filter(ix => ix.keys.some(meta => meta.pubkey === pool.price || meta.pubkey === pool.adapterState));
+  // another market on the same price account has its record and crank beside this one's: they are not this close's own
+  const own = steps => steps.filter(ix => ix.keys.some(meta => meta.pubkey === pool.adapterState
+    || (meta.pubkey === pool.price && sourceSteps(site, [ix]).length)));
   const prefixesOf = steps => [steps, sourceSteps(site, steps), own(steps), sourceSteps(site, own(steps))];
   const unlooked = ahead.filter(ix => !isLook(ix));
   const search = async (forms, rest, addresses) => {

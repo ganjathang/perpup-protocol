@@ -1666,10 +1666,11 @@ test('figures beside a request say when anybody but its owner has to wait for a 
 });
 
 /** A close of one of `positions` positions on a price of two Raydium AMM v4 pools. `reducing`: the pool holds the other
- * side, so that the close only takes it down. `others`: how many of the other markets have a price too, of one pool. `age`: the slots since the
+ * side, so that the close only takes it down. `shared`: how many of the other markets name
+ * the price account of the closed one. `others`: how many more of them have a price of their own, of one pool. `age`: the slots since the
  * last recorded look of the closed market's price, after which the node asks for a new one as the matcher does.
  * `sourceless`: a source that the node takes no new look of. */
-function closing({positions = 6, others = 0, reducing = true, sourceless = false, age = 1n} = {}) {
+function closing({positions = 6, others = 0, shared = 0, reducing = true, sourceless = false, age = 1n} = {}) {
   const made = world({graduated: true});
   const {accounts, markets: [selected, other], node} = made;
   const {data} = accounts.get(PORTFOLIO);
@@ -1697,8 +1698,8 @@ function closing({positions = 6, others = 0, reducing = true, sourceless = false
     held.writeBigUInt64LE(1_000n, 184);
   }
   const RAYDIUM_V4 = '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8';
-  const prices = keys.slice(0, 1 + others).map((market, i) => {
-    const [adapter, price] = i ? [address(130 + i), address(140 + i)] : [address(130), selected.price];
+  const prices = keys.slice(0, 1 + shared + others).map((market, i) => {
+    const [adapter, price] = [address(130 + i), i > shared ? address(140 + i) : selected.price];
     const pools = [0, 1].map(j => {
       const pool = address(150 + 2 * i + j);
       accounts.set(pool, record(RAYDIUM_V4, 752, '', [336, 368, 464].map((at, k) => [at, address(170 + 6 * i + 3 * j + k)])));
@@ -1706,8 +1707,10 @@ function closing({positions = 6, others = 0, reducing = true, sourceless = false
     });
     putKey(accounts.get(market).data, 48, oracleAuthorityAddress(SITE.adapterProgram, adapter));
     accounts.set(adapter, record(SITE.adapterProgram, 464, 0x5044414f, [[40, market], [72, price]]));
-    accounts.set(price, record(PRICE_PROGRAM, 304, '', [[136, pools[0]], [168, pools[1]]],
-      [[0, 0xcdf47e9d6323f122n], [8, i ? 0 : 1, 1], [216, 2_500_000n]]));
+    if (!i || i > shared) {
+      accounts.set(price, record(PRICE_PROGRAM, 304, '', [[136, pools[0]], [168, pools[1]]],
+        [[0, 0xcdf47e9d6323f122n], [8, i ? 0 : 1, 1], [216, 2_500_000n]]));
+    }
     return price;
   });
   node.clock = async () => ({slot: 1_000n, now: 0n});
@@ -1768,23 +1771,35 @@ test('another market\'s look and a table that is not in use never cost the close
   assert.ok(made.carries(await made.close({...COIN, lookupTable})));
 });
 
+test('markets on one price account take one look of it between them', async () => {
+  for (const age of [0n, 1n, 150n, 151n]) {
+    // eight positions, three markets on the closed market's two pools, no table
+    const made = closing({positions: 8, shared: 2, age});
+    const built = await made.close(COIN);
+    assert.equal(built.instructions.filter(ix => ix.programId === PRICE_PROGRAM).length, 1, `age ${age}`);
+    assert.equal(built.unlooked, undefined);
+  }
+});
+
 test('every close fits its packet and carries its own look wherever one form with it does', async () => {
   const seen = {looked: 0, unlooked: 0, refused: 0};
   for (let positions = 1; positions <= 8; positions += 1) {
-    for (const others of new Set([0, Math.min(1, positions - 1), positions - 1])) {
+    for (const [shared, others] of [...new Set([0, Math.min(2, positions - 1)].flatMap(shared =>
+      [0, Math.min(1, positions - 1 - shared), positions - 1 - shared].map(others => `${shared} ${others}`)))]
+      .map(pair => pair.split(' ').map(Number))) {
       for (const reducing of [true, false]) {
         // what the close consists of at least, with the table that holds its market
-        const whole = closing({positions, others, reducing});
+        const whole = closing({positions, others, shared, reducing});
         const {lookupTable} = await withTable(whole);
         const least = whole.least(await whole.close({...COIN, lookupTable}));
         const listed = whole.accounts.get(lookupTable).data;
         for (const state of ['ok', 'deactivated', 'missing']) {
           for (const age of [0n, 1n, 150n, 151n]) {
-            const made = closing({positions, others, reducing, age});
+            const made = closing({positions, others, shared, reducing, age});
             const data = Buffer.from(listed);
             if (state === 'deactivated') data.writeBigUInt64LE(5n, 4);
             if (state !== 'missing') made.accounts.set(lookupTable, {owner: ALT_PROGRAM, data});
-            const named = JSON.stringify({positions, others, reducing, state, age: String(age)});
+            const named = JSON.stringify({positions, others, shared, reducing, state, age: String(age)});
             const holds = fits(least, WALLET, 0, state === 'ok' ? [{key: lookupTable, addresses: decodeLookupTable(data)}] : undefined);
             let built;
             try {
