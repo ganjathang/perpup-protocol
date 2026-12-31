@@ -41,7 +41,6 @@ instance (arr data program : Ptr) : NoMint (graduate arr data program) := by no_
 instance (arr data keys : Ptr) : NoMint (createReserved arr data keys) := by no_mint [createReserved]
 instance (arr data program : Ptr) : NoMint (reserveMarket arr data program) := by no_mint [reserveMarket]
 instance (input : UInt64) : NoMint (runIdentity input) := by no_mint [runIdentity, shape]
-instance (a : AccountView) : NoMint (requirePortfolio a) := by no_mint [requirePortfolio]
 instance (a : AccountView) (id : UInt64) : NoMint (requireMarket a id) := by no_mint [requireMarket]
 instance (leg key id found : UInt64) : NoMint (seeLeg leg key id found) := by no_mint [seeLeg]
 instance (portfolio market : AccountView) (id : UInt64) : NoMint (findLeg portfolio market id) := by no_mint [findLeg]

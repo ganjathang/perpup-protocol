@@ -430,6 +430,10 @@ whole transaction is the runtime's part. Nor do they say when a run is accepted;
 A holder deposits, asks to redeem, and leaves the usual way: what is free is paid now, what is not stays theirs as
 shares. Nothing is locked, set aside or settled later.
 
+**The pool's account.** While the pool's market is not gone, `ExecuteLpRequest`, `RedeemResolved`, `RecoverOrphan` and
+`SettleFees` take the account that the pool names only as a portfolio of the release's DEX in Core, by its owner, its
+length, its marker and its DEX (`1472`). Once the market is gone this is not asked.
+
 **What a deposit signs.** In a running market a share costs `(E + R + B) / T`: with the pool's gain that is not paid yet
 `R` and the market's buffer `B`, which a holder who leaves does not take along. A deposit of `D` mints
 `m = floor(D * T / (E + R + B))` shares for `C = ceil(m * (E + R + B) / T)`. Leaving with them at once would pay

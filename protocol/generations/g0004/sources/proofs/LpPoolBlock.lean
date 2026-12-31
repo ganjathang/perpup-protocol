@@ -18,6 +18,8 @@ open PerpUpG0004.LpAccounts (role held)
 
 instance (a : UInt64) : Silent (blockWritable a) := by silent [blockWritable]
 instance (a b c : UInt64) (d : UInt64) : Silent (addressDiff a b c d) := by silent [addressDiff]
+instance (a : UInt64) : Silent (requirePortfolio a) := by silent [requirePortfolio]
+instance (a b : UInt64) : Silent (requirePoolPortfolio a b) := by silent [requirePoolPortfolio]
 instance (a b : UInt64) : Silent (marketBindings a b) := by silent [marketBindings]
 instance (a : UInt64) : Silent (requireCore a) := by silent [requireCore]
 instance (a b c : UInt64) : Silent (paymentBindings a b c) := by silent [paymentBindings]
@@ -93,6 +95,14 @@ theorem address_uses {m key program target r : UInt64} {s t : SvmState} (h : add
   have w : b.toNat + 176 < 2 ^ 64 := by have := s.stackSp.toNat_lt; omega
   exact us.wrote ((start_wrote h1 (by decide) w).also (diff_wrote h2 (by decide) w)) (by omega)
 
+/-- The check of the pool's account only reads. -/
+theorem poolPortfolio_same {block p : UInt64} {u : Unit} {s t : SvmState} (h : requirePoolPortfolio block p s = .ok u t) : t = s := by
+  have : ∀ q a b c d, Reads (keyIs q a b c d) := fun q a b c d => by only_reads [keyIs]
+  have : ∀ a, Reads (ownedByCore a) := fun a => by only_reads [ownedByCore]
+  have : ∀ a, Reads (requirePortfolio a) := fun a => by only_reads [requirePortfolio]
+  have : Reads (requirePoolPortfolio block p) := by only_reads [requirePoolPortfolio]
+  exact reads h
+
 theorem bindings_ok {block p program : UInt64} {u : Unit} {s t : SvmState} (h : blockBindings block p program s = .ok u t) (b : Block s block)
     (room : 184 ≤ s.stackSp.toNat) :
     Uses 184 s t ∧ readPubkey s (acct s block Blk.shareMint + 8) = readPubkey s (p + Pool.shareMint) ∧
@@ -103,7 +113,9 @@ theorem bindings_ok {block p program : UInt64} {u : Unit} {s t : SvmState} (h : 
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by have := b.low; have := b.high; omega
   steps [blockBindings, marketBindings, paymentBindings, acc_ok, keyAt, key_ok, requireQuoteMint, requireTokenProgram, requireCore, is_ok] at h
-  obtain ⟨share, mk, pf, -, _, v, d, -, -, -, -, quote, token, core, fin⟩ := h
+  obtain ⟨share, mk, pf, _, w, held, -, _, v, d, -, -, -, -, quote, token, core, fin⟩ := h
+  have same : w = s := poolPortfolio_same held
+  subst w
   have us := address_uses d room
   have name (i : UInt64) (m : i ∈ used) : readPubkey v (v.readU64 (block + 8 * i) + 8) = readPubkey s (acct s block i + 8) := by
     rw [b.same us.ran (used_small i m)]

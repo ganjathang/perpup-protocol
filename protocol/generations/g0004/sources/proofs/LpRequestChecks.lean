@@ -46,6 +46,8 @@ def records (leg : UInt8) : SvmState :=
   let s := putKey (putKey s (r + Req.pool) pool) (r + Req.user) userKey
   let s := putKey (putKey s (r + Req.quoteAcc) payoutKey) (r + Req.shareAcc) holdingKey
   let s := (s.writeU32 (r + Req.nonce) 5).writeU8 (r + Req.bump) bump
+  -- the pool's account is a portfolio of the DEX
+  let s := putKey (s.writeU32 (base 4 + 88) portfolioMagic) (base 4 + 88 + Pfl.dex) (DEX_0, DEX_1, DEX_2, DEX_3)
   putKey s (base 13 + 8) (derived (requestAddress r 5) s)
 
 /-- The kind is written behind the records, for `asking_kind`. -/
