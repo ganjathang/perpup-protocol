@@ -406,7 +406,8 @@ if (( ! dry )); then
   scheduled node "$here/schedule.mjs" "$plan" "$stage/logs"
 fi
 
-# The main theorems, one export for each program. The matcher's proofs have a staging folder of their own.
+# The main theorems, one export for each program or for each of its parts (replay_parts.tsv). The
+# matcher's proofs have a staging folder of their own.
 replay() {
   local program modules theorems path
   python3 -B "$here/replay_names.py" "$here" >"$stage/replay.txt"

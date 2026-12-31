@@ -62,7 +62,9 @@ at any time. The tests of the build's own steps need no Lean:
 **Two kernels.** `PERPUP_REPLAY=1 build.sh ../g0004-build` exports the main theorems of each program with everything they rest
 on and checks them again with Lean's own kernel and with nanoda, a second implementation. The main theorems are the names in
 the tables of theorems in this file and in those of the [matcher](sources/matcher/README.md) and the
-[price program](sources/price/README.md); `replay_names.py` reads them there and refuses a name that no proof file declares. nanoda
+[price program](sources/price/README.md); `replay_names.py` reads them there and refuses a name that no proof file declares. The Curve
+and the Wrapper are exported in parts, which `replay_parts.tsv` lists, so that a browser has the memory to check each part;
+the script refuses parts that do not hold every claimed name exactly once. nanoda
 is pinned at `7aa17cf` in [replay.sh](../replay.sh), because the version that comes with Lean 4.36.0 runs out of stack on some of
 these proofs. Put that clean `nanoda_lib` checkout at `../g0004-build/nanoda`.
 

@@ -104,11 +104,13 @@ test('the list of g0004 has theorems of every program and refuses a name without
   const whole = names(join(here, 'g0004'));
   assert.equal(whole.status, 0, whole.stderr);
   const rows = whole.stdout.trim().split('\n').map(row => row.split('\t'));
-  assert.deepEqual(rows.map(([program]) => program), ['matcher', 'price', 'register', 'curve', 'wrapper', 'verifier', 'verifier-steps']);
+  assert.deepEqual(rows.map(([program]) => program), ['matcher', 'price', 'register', 'curve-handover', 'curve-orders',
+    'wrapper-closing', 'wrapper-graduation', 'wrapper-history', 'wrapper-names', 'wrapper-runs', 'wrapper-shares', 'wrapper-starts',
+    'verifier', 'verifier-steps']);
   for (const [, modules, theorems] of rows) assert.ok(modules && theorems);
 
   const generations = join(root, 'generations'), line = join(generations, 'g0004');
-  for (const part of ['g0004/README.md', 'g0004/replay_names.py', 'g0004/sources', 'g0003/sources/tools']) {
+  for (const part of ['g0004/README.md', 'g0004/replay_names.py', 'g0004/replay_parts.tsv', 'g0004/sources', 'g0003/sources/tools']) {
     cpSync(join(here, part), join(generations, part), { recursive: true });
   }
   const readme = join(line, 'sources/price/README.md'), text = readFileSync(readme, 'utf8');
@@ -118,4 +120,35 @@ test('the list of g0004 has theorems of every program and refuses a name without
   assert.match(missing.stderr, /no proof file declares init_binds_all/);
   writeFileSync(readme, text.replace('| Statement | Premises', '| Claim | Premises'));
   assert.match(names(line).stderr, /no table of theorems/);
+});
+
+test('the parts of a program hold its claimed names, each once', () => {
+  const generations = join(root, 'parts'), line = join(generations, 'g0004');
+  for (const part of ['g0004/README.md', 'g0004/replay_names.py', 'g0004/replay_parts.tsv', 'g0004/sources', 'g0003/sources/tools']) {
+    cpSync(join(here, part), join(generations, part), { recursive: true });
+  }
+  const file = join(line, 'replay_parts.tsv'), text = readFileSync(file, 'utf8');
+  const namesOf = (rows, program) => rows.split('\n').map(row => row.split('\t'))
+    .filter(([name]) => name === program || name.startsWith(`${program}-`)).flatMap(row => row[2].split(' '));
+  const divided = names(line).stdout.trim();
+  // without its rows a program is one export again, with the same names
+  for (const program of ['curve', 'wrapper']) {
+    writeFileSync(file, text.split('\n').filter(row => !row.startsWith(`${program}\t`)).join('\n'));
+    const whole = namesOf(names(line).stdout.trim(), program);
+    assert.ok(whole.length > 50);
+    assert.deepEqual(namesOf(divided, program).sort(), whole.sort());
+  }
+  for (const [from, to, reason] of [
+    [' WrapperBounds', '', /in no part/],
+    [' WrapperBounds', ' WrapperBounds LpNoShare', /LpNoShare is in 2 parts/],
+    [' WrapperBounds', ' WrapperBounds NoSuchFile', /NoSuchFile has no claimed name/],
+    ['wrapper\tnames', 'wrapper\tstarts', /two parts have the same name/],
+    ['wrapper\tnames', 'wraper\tnames', /not a program, a part and its members/],
+  ]) {
+    assert.ok(text.includes(from));
+    writeFileSync(file, text.replace(from, to));
+    const refused = names(line);
+    assert.equal(refused.status, 1, String(reason));
+    assert.match(refused.stderr, reason);
+  }
 });
