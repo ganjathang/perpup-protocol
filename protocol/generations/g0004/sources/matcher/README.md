@@ -9,7 +9,7 @@ no state besides settings written once. **In development, not deployed.**
 
 | Instruction | Accounts | What it does |
 | --- | --- | --- |
-| `Init` (op 0) | context (writable, signer, fresh, 232 bytes) | Writes the pool's portfolio, its market's Adapter state, market number, depth risk `D`, half-spread `h`, slope `k`, slope above the capacity `s`, `maxOi` and the capacity at this time `C0` (not 0). No instruction changes them. |
+| `Init` (op 0) | context (writable, signer, fresh, 232 bytes) | The seven data bytes behind the op are zero. Writes the pool's portfolio, its market's Adapter state, market number, depth risk `D`, half-spread `h`, slope `k`, slope above the capacity `s`, `maxOi` and the capacity at this time `C0` (not 0). No instruction changes them. |
 | `Quote` (op 2, sent by Core) | context (writable), the pool's portfolio, a third account that Core passes (the instructions sysvar) and the program does not read | Answers one row. Writes the first 32 bytes of the context, calls nothing. |
 | `CheckMark` (op 3) | context (writable), the pool's portfolio, its market, its Adapter state, the price account that the Adapter reads | Anyone. Records the slot, the mark and the gap in the context if the mark stands on the price record now; else records nothing. Either way it records the price and the slot of the pool's last look (0 and 0 for Pyth). |
 

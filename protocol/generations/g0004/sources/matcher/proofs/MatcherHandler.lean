@@ -377,10 +377,11 @@ theorem init_bounded : initHandler.toUpdateN.Bounded := by
         | exact (show 96 + 32 ≤ x.ix.size by omega)
         | refine bind_bounded _ _ x ?_ (fun _ _ => ?_)
 
-/-- An accepted `Init`: the settings and the Adapter state are the ones that were sent and pass its check, on an account
-that was fresh and that signed, and no mark is checked and no look recorded yet. -/
+/-- An accepted `Init`: the first eight bytes of its data, the op and seven that nothing reads, are zero; the settings
+and the Adapter state are the ones that were sent and pass its check, on an account that was fresh and that signed, and
+no mark is checked and no look recorded yet. -/
 theorem init_accepted (d : Attempt PerpUpG0004.Matcher.entry 0 1) (ok : d.ok) :
-    byteArrayReadU32 (d.c.acctOrEmpty (d.key 0)).data 0 = 0 ∧ d.key 0 ∈ d.sg ∧
+    byteArrayReadU64 d.ix 0 = 0 ∧ byteArrayReadU32 (d.c.acctOrEmpty (d.key 0)).data 0 = 0 ∧ d.key 0 ∈ d.sg ∧
       byteArrayReadU32 (d.account 0 (R := ByteArray) id).new.data 0 = Context.marker ∧
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).portfolio = byteArrayReadPubkey d.ix 8 ∧
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).marketId = byteArrayReadU64 d.ix 40 ∧
@@ -435,9 +436,9 @@ theorem init_accepted (d : Attempt PerpUpG0004.Matcher.entry 0 1) (ok : d.ok) :
   unfold initHandler at read
   dsimp only at read
   query_ok [Query.arg, argPubkey] at read
-  obtain ⟨_, fits, rfl⟩ := read
+  obtain ⟨_, head, fits, rfl⟩ := read
   rw [record]
-  exact ⟨fresh.1, fresh.2.1, marker, rfl, rfl, fits, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, only,
+  exact ⟨head, fresh.1, fresh.2.1, marker, rfl, rfl, fits, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, only,
     others⟩
 
 end PerpUpG0004.Matcher.Proofs

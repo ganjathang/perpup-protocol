@@ -405,7 +405,7 @@ theorem step_holds {dep : Deployment} (is : dep.entrypoint = PerpUpG0004.Matcher
   · have call := Attempt.ofStepAt step ⟨some_, op⟩ (Nat.le_of_eq count.symm)
     rw [is] at call
     obtain ⟨d, at_, -, -, -, -, ok, to, -⟩ := call
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, none, _, _, _, only, others⟩ := init_accepted d ok
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, none, _, _, _, only, others⟩ := init_accepted d ok
     by_cases here : k = d.key 0
     · have now := changed_committed d ok only
       rw [to, at_, ← here] at now

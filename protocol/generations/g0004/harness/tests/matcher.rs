@@ -54,3 +54,33 @@ fn faulty_reducing_rules_are_caught() {
         println!("[caught] {name}");
     }
 }
+
+/// The seven data bytes behind `Init`'s op are zero: a context is not set up beside any other value there.
+#[test]
+fn an_init_with_a_byte_behind_the_op_is_refused() {
+    use solana_instruction::{AccountMeta, Instruction};
+    use solana_keypair::Keypair;
+    use solana_signer::Signer;
+    use world::{init_data, World, MATCHER, ONE, WORKING};
+    let mut w = World::new(1_500 * ONE, WORKING);
+    let portfolio = solana_address::Address::new_unique();
+    let start = w.svm.clone();
+    let init = |w: &mut World, at: usize| {
+        let context = Keypair::new();
+        let create = w.create(context.pubkey(), 232, MATCHER);
+        let mut data = init_data(portfolio, 7, WORKING);
+        data[at] ^= 1;
+        let init = Instruction { program_id: MATCHER, accounts: vec![AccountMeta::new(context.pubkey(), true)], data };
+        w.send(&[create, init], &[&context])
+    };
+    for at in 1..8 {
+        let error = init(&mut w, at).expect_err("a byte behind the op is not zero");
+        assert!(error.contains("InvalidInstructionData"), "byte {at}: {error}");
+    }
+    println!("[changed build] init_head");
+    let path = format!("{}/fault_init_head.so", std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory"));
+    w.svm = start;
+    w.svm.add_program(MATCHER, &std::fs::read(path).unwrap()).unwrap();
+    init(&mut w, 7).expect("the changed build takes it");
+    println!("[caught] init_head");
+}

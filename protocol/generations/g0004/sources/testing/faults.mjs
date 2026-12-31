@@ -136,6 +136,8 @@ export const FAULTS = {
     'Scalar.require true errLookNeeded']),
   look_worse: inMatcher('Policy', ['let away := Math.select64 (now != 0) (against mark look takerBuys) 0', 'let away := (0 : UInt64)']),
   look_window: inMatcher('Program', ['slot - r.lookSlot <= Policy.LOOK_WAIT_SLOTS', 'slot - r.lookSlot < Policy.LOOK_WAIT_SLOTS']),
+  init_head: { tests: ['matcher:an_init_with_a_byte_behind_the_op_is_refused'], program: 'Matcher', module: 'Program',
+    change: ['Query.check ((← Query.arg 0) == 0) Err.invalidInstructionData', 'Query.check true Err.invalidInstructionData'] },
   look_slot: inMatcher('Program', ['Math.select64 (r.lookSlot == slot) 1 0', 'Math.select64 (r.lookSlot != 0) 1 0']),
 };
 
