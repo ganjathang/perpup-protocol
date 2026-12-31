@@ -12,7 +12,7 @@ const ix = (program, from, count) => ({programId: program, data: Buffer.from([1]
 const WALLET = address(200);
 
 test('a form of the price steps that does not fit with all that is signed is left for a smaller one, and never sent to the node', async () => {
-  const steps = [ix(address(3), 10, 2), ix(site.adapterProgram, 20, 8)];
+  const steps = [{price: address(9), slot: 0n, instruction: ix(address(3), 10, 2)}, {market: address(8), instruction: ix(site.adapterProgram, 20, 8)}];
   const sizes = [];
   const node = {simulate: async instructions => { sizes.push(instructions.length); return {code: null, accounts: []}; }};
   // The trade alone fits beside every step; with its assertions only beside the look.

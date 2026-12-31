@@ -86,7 +86,7 @@ async function poolSnapshot(site, node, wallet, pool, pricesOnce, witness) {
     if (!record || !mint) throw new Incomplete('the simulated pool or its share mint cannot be read');
     shareSupply = mint.supply;
     if (looks(portfolio, price)) {
-      const looked = now.steps.some(ix => ix.programId === source.owner && ix.keys[0].pubkey === pool.price);
+      const looked = now.steps.some(step => step.price === pool.price);
       if (!looked || price.lookPrice === 0n) {
         return unavailable('the pool of the coin cannot be looked at now, and while there is a position the shares are priced only '
           + `at a look of the same slot: ask again${prices.old ? ` (${prices.old})` : ''}`);

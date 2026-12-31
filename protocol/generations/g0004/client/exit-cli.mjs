@@ -150,9 +150,12 @@ export function nodeOf(connection, {note = console.error, budget = publicRpcBudg
       const found = [];
       for (let at = 0; at < addresses.length; at += READ_LIMIT) {
         const asked = addresses.slice(at, at + READ_LIMIT);
-        const {value} = await connection.getMultipleAccounts(asked);
+        const {context, value} = await connection.getMultipleAccounts(asked);
         if (value?.length !== asked.length) throw new Incomplete(`the node answered ${value?.length ?? 0} of ${asked.length} accounts`);
         found.push(...value.map(data));
+        // the oldest slot of the answers that the accounts come from
+        const slot = BigInt(context?.slot ?? 0);
+        if (found.slot === undefined || slot < found.slot) found.slot = slot;
       }
       return found;
     },
@@ -223,6 +226,14 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
     return {instructions: all, tables, simulation, summary: told, pricesFirst, bound, recorded: closesNothing || pricesFirst ? 'price' : accountsFirst ? 'accounts' : command,
       shown: {command, wallet, ...(closesNothing && {closesNothing}), ...(accountsFirst && {accountsFirst}), ...(pricesFirst && {pricesFirst}), summary: told, funding, feeLamports: FEE_LAMPORTS}};
   };
+  // A pool can move between the build and the simulation, and what was built from it before then is refused: what the
+  // node refuses is built once more, from a new reading.
+  const prepared = async more => {
+    const first = await prepare(more);
+    if (first.simulation.code === null) return first;
+    note('the node refuses what was built, so it is built once more from a new reading');
+    return prepare({...more, bound: more?.bound ?? first.bound});
+  };
   // Built once: each packet names the positions that the ones before it leave, so it is simulated when its turn has come.
   const packetsOf = async (sites, limits) => {
     const {packets, open} = await closePackets(sites, node, wallet, {portfolio: values.portfolio, limits});
@@ -254,7 +265,7 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
   if (command !== 'abandon' && !values.send) {
     const coinOnly = !site.terms && values.market === undefined;
     site = await siteForCommand(site, node, command, values.market);
-    const {simulation, shown} = await prepare();
+    const {simulation, shown} = await prepared();
     const marketFlag = coinOnly && site.terms ? `--market ${curveAddresses(site.curve, offerOfSite(site), site.epoch).curve}` : null;
     print(text({...shown, ...(marketFlag && {marketFlag}), simulation, sent: false}));
     return simulation.code === null ? 0 : 1;
@@ -330,7 +341,7 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
     if (!done && values.again) throw new Error('nothing of this command has landed yet: nothing was sent, leave --again out');
     let request;
     for (let sent = 1; ; sent += 1) {
-      const {instructions, tables, simulation, summary, shown, recorded, pricesFirst, bound} = await prepare({bound: request});
+      const {instructions, tables, simulation, summary, shown, recorded, pricesFirst, bound} = await prepared({bound: request});
       request = bound;
       if (simulation.code !== null) {
         print(text({...shown, simulation, sent: false}));

@@ -7,7 +7,7 @@ import test from 'node:test';
 import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
 import {HOP_POOLS, QUOTE_MINTS, quoteAmount, rangeAmounts, rangeFigures, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, quoteDepth, swapFee,
-  refreshPrice} from './instructions/price.mjs';
+  refreshPrice, STORED_ROOT} from './instructions/price.mjs';
 import {poolPrice, routeAllowed} from './instructions/pool-price.mjs';
 import {depthsOf, priceSource} from './price-steps.mjs';
 
@@ -85,13 +85,26 @@ test('a price record is looked at through the venues that it names', async () =>
   record.set(pack(['u8', 1]), 8);
   record.set(pack(['key', near.address], ['key', solUsdc.address]), 136);
   record.set([VENUE.raydiumCpmm, VENUE.raydiumV4], 233);
-  const node = {load: async ([key]) => [key === PRICE ? {owner: PROGRAM, data: record}
-    : {data: [near, solUsdc].find(of => of.address === key).data}]};
+  const node = {load: async keys => keys.map(key => (key === PRICE ? {owner: PROGRAM, data: record}
+    : {data: [near, solUsdc].find(of => of.address === key).data}))};
   const {instruction} = await priceSource(node, PRICE);
   assert.deepEqual(instruction, refreshPrice({priceProgram: PROGRAM, price: PRICE, pool: near, hop: solUsdc}));
   assert.equal(instruction.data.toString('hex'), '03');
   record[233] = VENUE.raydiumV4;
   assert.equal((await priceSource(node, PRICE)).instruction, null);
+});
+
+test('the look of a Whirlpool or a CLMM pool names no account that depends on where its price stands', () => {
+  for (const venue of [VENUE.whirlpool, VENUE.raydiumClmm]) {
+    const data = Buffer.alloc(venue === VENUE.whirlpool ? 653 : 1544, 7);
+    const pool = {address: near.address, venue, data};
+    const look = () => refreshPrice({priceProgram: PROGRAM, price: PRICE, pool});
+    const before = look();
+    // the liquidity, the root and the current tick behind them
+    const {liquidity, root} = STORED_ROOT[venue];
+    data.fill(9, liquidity, root + 36);
+    assert.deepEqual(look(), before);
+  }
 });
 
 test('a Whirlpool takes its vaults, a filler in the fourth place, and at Init its Oracle there', () => {

@@ -16,6 +16,7 @@ import {nodeOf, parseSite, run} from './exit-cli.mjs';
 import {CONFIG as FIXTURE_CONFIG, SITE as FIXTURE_SITE, PORTFOLIO, address, connection, dex, portfolio, sourceRecord} from './exit-fixtures.mjs';
 import {COMMANDS, exitInstructions, missingAccounts, transaction} from './exits.mjs';
 import * as lp from './instructions/lp.mjs';
+import {DLMM_PROGRAM, VENUE, binArrayAddress} from './instructions/price.mjs';
 import {UNITS, computeLimit, fits, priorityFee} from './packet.mjs';
 import {holdings} from './holdings.mjs';
 import {marketsOf, selectMarket} from './markets.mjs';
@@ -1372,6 +1373,7 @@ function commandLine(t, {needed = 0, nonces = [8], onSent = () => {}, codeOf = (
     const code = codeOf(ops(wire)) ?? (line.needed > 0 && executes(wire) && !ops(wire).some(op => op.startsWith(SITE.adapterProgram)) ? 1418 : null);
     return code === null ? simulate(wire, options) : refusedWith(code, options);
   };
+  line.rpc = rpc;
   line.go = (command, ...more) => run([command, '--market', selected.market, '--config', join(dir, 'site.json'), '--keypair', join(dir, 'key.json'),
     '--rpc', 'https://node.invalid', '--journal', join(dir, `journal-${line.needed}`), ...more],
   {connectionOf: () => rpc, print: value => line.printed.push(JSON.parse(value)), note: value => line.notes.push(value), pollMs: 0, polls: 3});
@@ -1778,6 +1780,89 @@ test('markets on one price account take one look of it between them', async () =
     const built = await made.close(COIN);
     assert.equal(built.instructions.filter(ix => ix.programId === PRICE_PROGRAM).length, 1, `age ${age}`);
     assert.equal(built.unlooked, undefined);
+  }
+});
+
+/**
+ * The first pool of the price account at `price` as a DLMM pool whose active bin is `bins[n]` at its n-th reading, the last
+ * from then on, each reading of the node at the slot `slots[n]`. `array(bin)` is the bin array that a look of that bin names.
+ */
+function movingBin({accounts, node}, price, bins, slots = bins.map((_, i) => 100n + BigInt(i))) {
+  const address_ = address(230);
+  const at = bin => {
+    const made = record(DLMM_PROGRAM, 904, '', [[152, address(231)], [184, address(232)]]);
+    made.data.writeInt32LE(bin, 76);
+    return made;
+  };
+  accounts.set(address_, at(bins[0]));
+  const source = accounts.get(price).data;
+  putKey(source, 136, address_);
+  source[233] = VENUE.meteoraDlmm;
+  let reads = 0;
+  const {load} = node;
+  node.load = async keys => {
+    const found = await load(keys);
+    if (!keys.includes(address_)) return found;
+    const n = Math.min(reads++, bins.length - 1);
+    return Object.assign(found.map((account, i) => (keys[i] === address_ ? at(bins[n]) : account)), {slot: slots[n]});
+  };
+  return {array: bin => binArrayAddress({address: address_, data: at(bin).data}), reads: () => reads};
+}
+const looksIn = instructions => instructions.filter(ix => ix.programId === PRICE_PROGRAM);
+/** Whether a look names the account. */
+const names = (look, key) => look.keys.some(meta => meta.pubkey === key);
+
+test('a pool that moves between two readings leaves one look of its price account in the close, from the newest slot', async () => {
+  for (const [bins, slots, newest] of [
+    // moved ahead of the second reading, and behind it
+    [[69, 70], undefined, 70], [[69, 69, 70], undefined, 69],
+    // a second answer of an older slot does not undo the first
+    [[70, 69], [101n, 100n], 70],
+  ]) {
+    for (const age of [0n, 1n, 150n, 151n]) {
+      const made = closing({positions: 8, shared: 2, age});
+      const pool = movingBin(made, made.selected.price, bins, slots);
+      const built = await made.close(COIN);
+      const looks = looksIn(built.instructions);
+      const named = `${bins} age ${age}`;
+      assert.equal(looks.length, 1, named);
+      assert.ok(names(looks[0], pool.array(newest)), `the bin array of the newest reading: ${named}`);
+      assert.equal(built.unlooked, undefined, named);
+    }
+  }
+});
+
+test('what the node refuses because the pool has moved since the build is built once more, from a new reading', async t => {
+  for (const send of [false, true]) {
+    let moveAt = Infinity, simulations = 0;
+    const setUp = () => {
+      const line = commandLine(t);
+      const pool = record(DLMM_PROGRAM, 904, '', [[152, address(231)], [184, address(232)]]);
+      pool.data.writeInt32LE(69, 76);
+      line.accounts.set(address(230), pool);
+      const source = line.accounts.get(line.selected.price).data;
+      source[8] = 0;
+      putKey(source, 136, address(230));
+      source[233] = VENUE.meteoraDlmm;
+      const array = () => keyBytes(binArrayAddress({address: address(230), data: pool.data}));
+      // the program takes a look only with the bin array of the bin that the pool stands at
+      const simulate = line.rpc.simulate;
+      line.rpc.simulate = async (wire, options) => {
+        if (++simulations === moveAt) pool.data.writeInt32LE(70, 76);
+        return Buffer.from(wire).includes(array()) ? simulate(wire, options) : refusedWith(1470, options);
+      };
+      return {line, pool, array};
+    };
+    // counted first: the simulation behind the build is the last one of a run
+    const still = setUp();
+    assert.equal(await still.line.go('execute'), 0);
+    [moveAt, simulations] = [simulations, 0];
+    const {line, array} = setUp();
+    assert.equal(await line.go('execute', ...(send ? ['--send'] : [])), 0, `send ${send}`);
+    assert.match(line.notes.join('\n'), /built once more from a new reading/);
+    assert.equal(line.printed.at(-1).sent, send);
+    assert.ok(array().length);
+    assert.deepEqual(line.sent, send ? ['execute'] : []);
   }
 });
 
