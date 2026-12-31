@@ -56,6 +56,9 @@ abbrev PYTH_ADDING_HALF_SPREAD_BPS : UInt64 := 50
 "settled" again before. The same number as the price program's `SETTLE_SAMPLES`. -/
 abbrev WARM_SAMPLES : UInt64 := 8
 
+/-- The looks are kept in buckets of this many slots, as a shift of the slot: 32. -/
+abbrev WINDOW_SHIFT : UInt64 := 5
+
 /-- A fill that adds without a check of this slot and of the mark it is offered at. -/
 abbrev errMarkNotChecked : UInt64 := 1701
 /-- A fill that reduces the pool without a look of this slot, where the last recorded look is recent. -/
@@ -63,9 +66,11 @@ abbrev errLookNeeded : UInt64 := 1702
 /-- For how many slots after a recorded look a fill that reduces the pool waits for a look of its own slot. -/
 abbrev LOOK_WAIT_SLOTS : UInt64 := 150
 
-/-- The half-spread of a fill that adds: the base and the distance of the price source from the mark, both in basis
-points. It is refused where that is wider than Core's band. -/
-@[inline] def additionSpread (halfSpread gapBps : UInt64) : UInt64 := halfSpread + gapBps
+/-- The half-spread of a fill that adds, in basis points: the base, what a Pyth price adds to it, and `away`, the
+distance in price ticks from `mark` to the worst recorded price for the taker, rounded up. It is refused where that is
+wider than Core's band. -/
+@[inline] def additionSpread (halfSpread gapBps mark away : UInt64) : UInt64 :=
+  halfSpread + gapBps + (away * BPS_DEN + (mark - 1)) / mark
 
 /-- The pool: its booked money and the settings written by `Init`. -/
 structure Pool where
@@ -79,6 +84,10 @@ structure Ask where
   /- The price of the last recorded look; 1 if that look is of this slot; 1 if one is recorded and at most
   `LOOK_WAIT_SLOTS` old. -/
   (lookPrice lookNow lookRecent : UInt64)
+  /- The follower `M` that the check recorded, 0 for none. -/
+  (follower : UInt64)
+  /- The highest and lowest look of this bucket and the one before, 0 for none. -/
+  (high low : UInt64)
 
 structure Answer where
   (price qty : UInt64)
@@ -180,6 +189,44 @@ and without a price. -/
   Math.select64 (takerBuys != 0) (Math.select64 (mark < look) (look - mark) 0)
     (Math.select64 (look == 0) 0 (Math.select64 (look < mark) (mark - look) 0))
 
+/-- A recorded price counts only if it is one, at most `MAX_PRICE`; else it is 0, which `against` does not count. -/
+@[inline] def recorded (price : UInt64) : UInt64 := Math.select64 (price <= MAX_PRICE) price 0
+
+/-- The higher of two recorded prices, 0 being none. -/
+@[inline] def higher (a b : UInt64) : UInt64 := Math.select64 (a <= b) b a
+
+/-- The lower of two recorded prices, 0 being none. -/
+@[inline] def lower (a b : UInt64) : UInt64 :=
+  Math.select64 (a == 0) b (Math.select64 (b == 0) a (Math.select64 (a <= b) a b))
+
+/-- The highest and lowest look of the bucket of the last recorded look and of the bucket before it. -/
+structure Window where
+  (high low priorHigh priorLow : UInt64)
+
+/-- The window after a look of `price` at `slot`, where the last recorded look was at `was` (0 for none). A look of the
+same bucket widens it; one of the next bucket moves it on; any other starts it again. -/
+@[inline] def keep (w : Window) (was slot price : UInt64) : Window :=
+  let p := recorded price
+  let same : Bool := was != 0 && was >>> WINDOW_SHIFT == slot >>> WINDOW_SHIFT
+  let next : Bool := was != 0 && (was >>> WINDOW_SHIFT) + 1 == slot >>> WINDOW_SHIFT
+  ⟨Math.select64 same (higher w.high p) p, Math.select64 same (lower w.low p) p,
+    Math.select64 same w.priorHigh (Math.select64 next w.high 0),
+    Math.select64 same w.priorLow (Math.select64 next w.low 0)⟩
+
+/-- What of the window counts in `slot`, the last recorded look being of `was`: both buckets in the bucket of that look,
+its own in the next, nothing later or without a look. Returns the highest and the lowest. -/
+@[inline] def counted (w : Window) (was slot : UInt64) : UInt64 × UInt64 :=
+  let now : Bool := was != 0 && was >>> WINDOW_SHIFT == slot >>> WINDOW_SHIFT
+  let before : Bool := was != 0 && (was >>> WINDOW_SHIFT) + 1 == slot >>> WINDOW_SHIFT
+  (Math.select64 now (higher w.high w.priorHigh) (Math.select64 before w.high 0),
+    Math.select64 now (lower w.low w.priorLow) (Math.select64 before w.low 0))
+
+/-- How far the worst for the taker of the mark, the follower and the look of this slot lies from the mark. -/
+@[inline] def worst (mark follower look takerBuys now : UInt64) : UInt64 :=
+  let followed := against mark (recorded follower) takerBuys
+  let looked := Math.select64 (now != 0) (against mark (recorded look) takerBuys) 0
+  Math.select64 (looked <= followed) followed looked
+
 /-- The distance from the mark of a fill that reduces the pool: the half-spread `flat`, and with a look of this slot also
 as far as that look lies on the taker's side, at most `ticks` in all. -/
 @[inline] def reducing (mark flat ticks takerBuys look now : UInt64) : Scalar UInt64 := do
@@ -196,8 +243,12 @@ as far as that look lies on the taker's side, at most `ticks` in all. -/
 * Any other fill: on the price line, up to the limit of `reach`, and only where the line's full distance, at least the
   half-spread, is a price in `1 .. MAX_PRICE`.
 * An old price: only fills that reduce the pool, at the mark.
-* A fill that adds needs a `CheckMark` of this slot at this mark, and its half-spread is wider by the distance that the
-  check recorded. A fill that reduces asks for neither: the mark of its row need not be checked.
+* A fill that adds needs a `CheckMark` of this slot at this mark. It is priced from the worst for the taker of three
+  recorded prices: the mark, the follower and the look of this slot. Its half-spread is wider by the distance from the
+  mark to that price and by what a Pyth price adds. A fill that reduces asks for no check: the mark of its row need not be
+  checked.
+* A buy that adds also counts the highest look of the window, a sale the lowest. This widens the half-spread of the line
+  up to the ceiling and never past it, where the whole band is a price; it causes no refusal.
 
 No fill takes the pool through flat. -/
 @[inline] def quote (p : Pool) (a : Ask) : Scalar Answer := do
@@ -206,7 +257,10 @@ No fill takes the pool through flat. -/
   Scalar.require (less || a.oldPrice == 0) PErr.oracleStale
   Scalar.require (less || a.checked != 0) errMarkNotChecked
   Scalar.require (!less || a.oldPrice != 0 || a.lookNow != 0 || a.lookRecent == 0) errLookNeeded
-  let wide := additionSpread p.halfSpread a.gapBps
+  let far := worst a.mark a.follower a.lookPrice a.takerBuys a.lookNow
+  let wide := additionSpread p.halfSpread a.gapBps a.mark far
+  let seen := against a.mark (recorded (Math.select64 (a.takerBuys != 0) a.high a.low)) a.takerBuys
+  let wider := additionSpread p.halfSpread a.gapBps a.mark (Math.select64 (seen <= far) far seen)
   let cap ← capacity p.money p.depth a.mark
   let to := reach cap p.maxOi
   let held := a.makerContracts
@@ -216,9 +270,12 @@ No fill takes the pool through flat. -/
   let ticks ← ceilingTicks a.mark a.bandBps a.takerBuys !less
   let ceiling ← Scalar.mulDiv ticks BPS_DEN a.mark
   let flat := Math.select64 (p.halfSpread <= ceiling) p.halfSpread ceiling
+  -- the window counts only where no distance up to the band can leave the prices, so that it refuses nothing
+  let line := Math.select64 (ticks <= priceRoom a.mark a.takerBuys)
+    (Math.select64 (wider <= ceiling) wider ceiling) wide
   let distance ← Scalar.ite (a.oldPrice != 0) (Scalar.pure 0)
     (Scalar.ite less (reducing a.mark flat ticks a.takerBuys a.lookPrice a.lookNow)
-      (curve a.mark to.knee p.baseCapacity wide p.skew p.slope ceiling held size))
+      (curve a.mark to.knee p.baseCapacity line p.skew p.slope ceiling held size))
   Scalar.require (less || (wide <= ceiling && distance <= priceRoom a.mark a.takerBuys)) PErr.execPriceClamp
   return ⟨Math.select64 (a.takerBuys != 0) (a.mark + distance) (a.mark - distance), size⟩
 

@@ -408,12 +408,13 @@ impl World {
     fn ix_check(&self, p: &Pool) -> Instruction {
         Instruction { program_id: matcher_program(), data: vec![3], accounts: vec![w(p.matcher), r(p.portfolio), r(p.market), r(p.adapter), r(p.price())] }
     }
-    /// Stands in for `CheckMark` where a test builds its own trades: the context gets this slot and the mark, and no
-    /// price, clock or random sequence moves.
+    /// Stands in for `CheckMark` where a test builds its own trades: the context gets this slot, the mark and a follower
+    /// on it, and no price, clock or random sequence moves.
     fn mark_checked(&mut self, p: &Pool) {
         let mut account = self.sim.get_account(&p.matcher).expect("matcher context");
         account.data[32..40].copy_from_slice(&self.now().0.to_le_bytes());
         account.data[40..48].copy_from_slice(&self.mark(p).to_le_bytes());
+        account.data[104..112].copy_from_slice(&self.mark(p).to_le_bytes());
         self.sim.set_constructed(p.matcher, account);
     }
     /// Sends the check ahead of an adding fill of this slot.

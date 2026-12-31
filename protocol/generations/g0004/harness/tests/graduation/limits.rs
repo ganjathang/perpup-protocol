@@ -49,26 +49,30 @@ impl World {
     fn orders(&self, p: &Pool, buys: bool, maker: u64, held: u64, limit: Option<u64>) -> Vec<(u64, u64)> {
         let hex = |key| self.data(key).iter().map(|b| format!("{b:02x}")).collect::<String>();
         let script = r#"
-            const [client, core, market, portfolio, context, price, slot, buys, maker, held, limit] = process.argv.slice(1);
+            const [client, core, market, portfolio, context, price, adapter, slot, now, buys, maker, held, limit] = process.argv.slice(1);
             const from = name => import(`${client}/${name}.mjs`);
             const {readMarket, readPortfolio} = await from('core-accounts');
-            const {money, readContext, readPriceLook} = await from('matcher');
+            const {readAdapter} = await from('adapter-accounts');
+            const {additionRecord, afterPriceSteps, money, readContext, readPriceLook} = await from('matcher');
             const {openingRoom} = await from('graduation');
             const account = text => ({owner: core, data: Buffer.from(text, 'hex')});
             const {depth, halfSpread, skew, slope, maxOi, baseCapacity} = readContext(Buffer.from(context, 'hex'));
             const pool = {money: money(readPortfolio(account(portfolio), core)), depth, halfSpread, skew, slope, maxOi, baseCapacity};
-            // the look that a `CheckMark` records of the pool price, none for a Pyth source
-            const record = readPriceLook(Buffer.from(price, 'hex'));
-            const spot = Buffer.from(price, 'hex').readBigUInt64LE(216);
-            const look = record.kind === 2 ? null : {price: spot, slot: record.look >> 16n};
-            const {fills} = openingRoom(pool, {takerBuys: buys === 'true', makerSide: BigInt(maker), held: BigInt(held), look,
+            // what the check of a packet with its own price steps records
+            const clock = {slot: BigInt(slot), now: BigInt(now)};
+            const state = {price: readPriceLook(Buffer.from(price, 'hex')), adapter: readAdapter({owner: 'p', data: Buffer.from(adapter, 'hex')}, 'p'),
+              market: readMarket(account(market), core), context: readContext(Buffer.from(context, 'hex'))};
+            // where the check would accept no mark there is no record and no room to show
+            const record = additionRecord(afterPriceSteps(state, clock), clock, pool.halfSpread);
+            if (!record) process.exit(0);
+            const {fills} = openingRoom(pool, {takerBuys: buys === 'true', makerSide: BigInt(maker), held: BigInt(held), record,
               market: readMarket(account(market), core), slot: BigInt(slot), ...(limit ? {limit: BigInt(limit)} : {})});
             for (const {qty, price} of fills) console.log(`${qty} ${price}`);
         "#;
         let out = std::process::Command::new("node").args(["--input-type=module", "-e", script])
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../client")).arg(core().to_string())
-            .args([hex(p.market), hex(p.portfolio), hex(p.matcher), hex(price_key(p.site.mint, p.unit))])
-            .args([self.now().0.to_string(), buys.to_string(), maker.to_string(), held.to_string(), limit.map_or(String::new(), |l| l.to_string())]).output().expect("node");
+            .args([hex(p.market), hex(p.portfolio), hex(p.matcher), hex(price_key(p.site.mint, p.unit)), hex(p.adapter)])
+            .args([self.now().0.to_string(), self.now().1.to_string(), buys.to_string(), maker.to_string(), held.to_string(), limit.map_or(String::new(), |l| l.to_string())]).output().expect("node");
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let text = String::from_utf8(out.stdout).unwrap();
         text.lines().map(|line| {
@@ -264,21 +268,26 @@ fn there_is_no_room_at_an_old_price_or_in_wind_down() {
     for (world, buys, maker, holds) in [(&world, true, 0, 0), (&world, false, 0, 0), (&held, true, 2, 1_000), (&held, false, 2, 1_000)] {
         let mut world = world.clone();
         let (_, time) = world.now();
-        world.clock(stale, time + 60);
+        // the client is asked while the publication is young, so that it has a record and decides by the market
+        world.clock(stale, time);
         assert_ne!(world.room(&p, buys, maker, holds), (0, 0));
+        world.clock(stale, time + 60);
         // The market did not crank in this slot, so `CheckMark` records nothing: no fill adds at a mark of before.
         if maker != 2 || buys {
             refused(&world, &bob.fill(buys, false, 1_000), &[&wallet("bob")], "Matcher", 1701);
         }
-        world.clock(stale + 1, time + 61);
+        world.clock(stale + 1, time);
         assert_eq!(world.room(&p, buys, maker, holds), (0, 0));
+        world.clock(stale + 1, time + 61);
         let takes_over = maker == 2 && !buys;
         let order = bob.fill(buys, false, 1_000);
         refused(&world, &order, &[&wallet("bob")], if takes_over { "Core" } else { "Matcher" }, OLD_PRICE);
         // the wind-down that anyone may start once the price is old for long enough
         world.clock(stale + 100_000, time + generation_4_harness::seconds_of(100_000));
         accepted(&mut world, &[Instruction { program_id: core(), accounts: vec![w(p.market)], data: vec![14] }], &[]);
-        assert_eq!(world.room(&p, buys, maker, holds), (0, 0));
+        let mut asked = world.clone();
+        asked.clock(stale + 100_000, time);
+        assert_eq!(asked.room(&p, buys, maker, holds), (0, 0));
         if takes_over {
             accepted(&mut world, &order, &[&wallet("bob")]);
             assert_eq!((world.word(p.matcher, 16), world.contracts(&p)), (world.word(p.market, 280), (1_000, 1_000)));

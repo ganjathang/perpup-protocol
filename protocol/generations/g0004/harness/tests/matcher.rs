@@ -10,6 +10,8 @@
 mod lean;
 #[path = "matcher/cases.rs"]
 mod cases;
+#[path = "matcher/adding.rs"]
+mod adding;
 #[path = "matcher/exits.rs"]
 mod exits;
 #[path = "matcher/funding.rs"]
@@ -51,6 +53,37 @@ fn faulty_reducing_rules_are_caught() {
         assert_ne!(right.as_ref().ok(), Some(&wrong), "{name}: the scenario does not tell the two apart");
         w.svm.add_program(MATCHER, &std::fs::read(path).unwrap()).unwrap();
         assert_eq!(w.closing_price(&ann), Ok(wrong), "{name}");
+        println!("[caught] {name}");
+    }
+}
+
+/// Matchers that price a fill that adds by another rule: each answers one quote otherwise than the built one.
+#[test]
+fn faulty_adding_rules_are_caught() {
+    use world::{buy, sell, Ask, World, MARK, MATCHER, ONE, WORKING};
+    const FAR: u64 = 5_000;
+    // so high that Core's band ends above the highest price
+    const HIGH: u64 = 900_000_000_000;
+    // (the change, the market's mark, what stands in for the check, the fill)
+    type Case = (&'static str, u64, fn(&mut World), Ask);
+    let cases: [Case; 6] = [
+        ("adding_follower", MARK, |w| { w.follow(MARK + FAR); w.look(MARK, 0) }, buy(10 * ONE)),
+        ("adding_look", MARK, |w| w.look(MARK + FAR, 0), buy(10 * ONE)),
+        ("adding_window", MARK, |w| { w.look(MARK, 0); w.window(MARK + FAR, MARK) }, buy(10 * ONE)),
+        ("window_side", MARK, |w| { w.look(MARK, 0); w.window(MARK, MARK - FAR) }, sell(10 * ONE)),
+        ("window_expiry", MARK, |w| { w.look(MARK, 100); w.window(MARK + FAR, MARK) }, buy(10 * ONE)),
+        ("window_room", HIGH, |w| { w.look(HIGH, 0); w.window(HIGH + HIGH / 10, HIGH) }, buy(100)),
+    ];
+    for (name, mark, set, ask) in cases {
+        println!("[changed build] {name}");
+        let path = format!("{}/fault_{name}.so", std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory"));
+        let mut w = World::at(mark, 1_500 * ONE, WORKING);
+        let ann = w.owner(5_000 * ONE);
+        set(&mut w);
+        let right = w.quoted(&ann, ask.clone());
+        assert!(right.is_ok(), "{name}: {right:?}");
+        w.svm.add_program(MATCHER, &std::fs::read(path).unwrap()).unwrap();
+        assert_ne!(w.quoted(&ann, ask), right, "{name}");
         println!("[caught] {name}");
     }
 }

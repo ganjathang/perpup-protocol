@@ -50,26 +50,34 @@ theorem quote_safe : quoteHandler.toUpdateN.Safe := by
 /-- What the request says: the row that Core sends, without a check. -/
 def rowOf (ix : ByteArray) : Policy.Ask :=
   ⟨byteArrayReadU64 ix 16 &&& 0xFF, (byteArrayReadU64 ix 16 >>> 8) &&& 0xFF, (byteArrayReadU64 ix 16 >>> 16) &&& 0xFF,
-    byteArrayReadU64 ix 32, byteArrayReadU64 ix 40, byteArrayReadU64 ix 48, byteArrayReadU64 ix 56, 0, 0, 0, 0, 0⟩
+    byteArrayReadU64 ix 32, byteArrayReadU64 ix 40, byteArrayReadU64 ix 48, byteArrayReadU64 ix 56, 0, 0, 0, 0, 0, 0, 0, 0⟩
 
-/-- What the context says about `mark` in `slot`: 1 if a `CheckMark` of this slot accepted this mark, else 0, and the
-distance that the last one recorded. -/
-def checkOf (context : ByteArray) (slot mark : UInt64) : UInt64 × UInt64 :=
+/-- What the context says about `mark` in `slot`: 1 if a `CheckMark` of this slot accepted this mark, else 0, and what
+the last one recorded: what a Pyth price adds and the follower. -/
+def checkOf (context : ByteArray) (slot mark : UInt64) : UInt64 × UInt64 × UInt64 :=
   let c := Context.readBytes context
-  (if c.checkSlot = slot ∧ c.checkMark = mark then 1 else 0, c.checkGap)
+  (if c.checkSlot = slot ∧ c.checkMark = mark then 1 else 0, c.checkGap, c.follower)
 
-/-- What the context says about the last look in `slot`: its price, 1 if it is of this slot, and 1 if one is recorded and
-at most `LOOK_WAIT_SLOTS` old. -/
-def lookOf (context : ByteArray) (slot : UInt64) : UInt64 × UInt64 × UInt64 :=
+/-- The window as the context holds it. -/
+def windowOf (context : ByteArray) : Policy.Window :=
+  let c := Context.readBytes context
+  ⟨c.high, c.low, c.priorHigh, c.priorLow⟩
+
+/-- What the context says about the looks in `slot`: the last one's price, 1 if it is of this slot, 1 if one is recorded and
+at most `LOOK_WAIT_SLOTS` old, and the highest and lowest of the window that count. -/
+def lookOf (context : ByteArray) (slot : UInt64) : UInt64 × UInt64 × UInt64 × UInt64 × UInt64 :=
   let c := Context.readBytes context
   (c.lookPrice, if c.lookSlot = slot then 1 else 0,
-    if c.lookSlot = 0 then 0 else if slot - c.lookSlot ≤ Policy.LOOK_WAIT_SLOTS then 1 else 0)
+    if c.lookSlot = 0 then 0 else if slot - c.lookSlot ≤ Policy.LOOK_WAIT_SLOTS then 1 else 0,
+    (Policy.counted (windowOf context) c.lookSlot slot).1, (Policy.counted (windowOf context) c.lookSlot slot).2)
 
 /-- The row as the rule sees it. -/
 def askOf (ix context : ByteArray) (slot : UInt64) : Policy.Ask :=
   { rowOf ix with
-    checked := (checkOf context slot (rowOf ix).mark).1, gapBps := (checkOf context slot (rowOf ix).mark).2,
-    lookPrice := (lookOf context slot).1, lookNow := (lookOf context slot).2.1, lookRecent := (lookOf context slot).2.2 }
+    checked := (checkOf context slot (rowOf ix).mark).1, gapBps := (checkOf context slot (rowOf ix).mark).2.1,
+    follower := (checkOf context slot (rowOf ix).mark).2.2,
+    lookPrice := (lookOf context slot).1, lookNow := (lookOf context slot).2.1, lookRecent := (lookOf context slot).2.2.1,
+    high := (lookOf context slot).2.2.2.1, low := (lookOf context slot).2.2.2.2 }
 
 /-- The settings as the account holds them. -/
 def settingsOf (data : ByteArray) : Policy.Pool :=
@@ -92,13 +100,16 @@ def seenAs (v : Seen) (slot : UInt64) : Policy.Ask :=
     checked := Math.select64 (v.checkSlot == slot) (Math.select64 (v.checkMark == v.ask.mark) 1 0) 0,
     lookNow := Math.select64 (v.lookSlot == slot) 1 0,
     lookRecent := Math.select64 (v.lookSlot == 0) 0
-        (Math.select64 (slot - v.lookSlot <= Policy.LOOK_WAIT_SLOTS) 1 0) }
+        (Math.select64 (slot - v.lookSlot <= Policy.LOOK_WAIT_SLOTS) 1 0),
+    high := (Policy.counted v.window v.lookSlot slot).1, low := (Policy.counted v.window v.lookSlot slot).2 }
 
 theorem seen_as (v : Seen) (slot : UInt64) :
     seenAs v slot = { v.ask with checked := if v.checkSlot = slot ∧ v.checkMark = v.ask.mark then 1 else 0,
                                  lookNow := if v.lookSlot = slot then 1 else 0,
                                  lookRecent := if v.lookSlot = 0 then 0
-                                   else if slot - v.lookSlot ≤ Policy.LOOK_WAIT_SLOTS then 1 else 0 } := by
+                                   else if slot - v.lookSlot ≤ Policy.LOOK_WAIT_SLOTS then 1 else 0,
+                                 high := (Policy.counted v.window v.lookSlot slot).1,
+                                 low := (Policy.counted v.window v.lookSlot slot).2 } := by
   unfold seenAs
   have checked : Math.select64 (v.checkSlot == slot) (Math.select64 (v.checkMark == v.ask.mark) 1 0) 0
       = if v.checkSlot = slot ∧ v.checkMark = v.ask.mark then 1 else 0 := by
@@ -121,7 +132,8 @@ theorem quote_read (x : Inputs (Fin 3)) (v : Seen) (read : quoteHandler.read.eva
   dsimp only at read
   query_ok [Query.arg, Context.q.marketId, Context.q.depth, Context.q.halfSpread, Context.q.skew, Context.q.slope,
     Context.q.maxOi, Context.q.baseCapacity, Context.q.checkGap, Context.q.checkSlot, Context.q.checkMark,
-    Context.q.lookPrice, Context.q.lookSlot] at read
+    Context.q.lookPrice, Context.q.lookSlot, Context.q.follower, Context.q.high, Context.q.low, Context.q.priorHigh,
+    Context.q.priorLow] at read
   obtain ⟨_, _, _, _, _, money, sum, rfl⟩ := read
   change (Scalar.satAdd _ _).eval = _ at sum
   rw [Scalar.eval_satAdd] at sum
@@ -180,9 +192,14 @@ theorem quote_bounded : quoteHandler.toUpdateN.Bounded := by
     refine bind_bounded _ _ x (Context.fits_q.baseCapacity size (by decide)) fun _ _ => ?_
     refine bind_bounded _ _ x (Context.fits_q.checkGap size (by decide)) fun _ _ => ?_
     refine bind_bounded _ _ x (Context.fits_q.lookPrice size (by decide)) fun _ _ => ?_
+    refine bind_bounded _ _ x (Context.fits_q.follower size (by decide)) fun _ _ => ?_
     refine bind_bounded _ _ x (Context.fits_q.checkSlot size (by decide)) fun _ _ => ?_
     refine bind_bounded _ _ x (Context.fits_q.checkMark size (by decide)) fun _ _ => ?_
-    exact bind_bounded _ _ x (Context.fits_q.lookSlot size (by decide)) fun _ _ => trivial
+    refine bind_bounded _ _ x (Context.fits_q.lookSlot size (by decide)) fun _ _ => ?_
+    refine bind_bounded _ _ x (Context.fits_q.high size (by decide)) fun _ _ => ?_
+    refine bind_bounded _ _ x (Context.fits_q.low size (by decide)) fun _ _ => ?_
+    refine bind_bounded _ _ x (Context.fits_q.priorHigh size (by decide)) fun _ _ => ?_
+    exact bind_bounded _ _ x (Context.fits_q.priorLow size (by decide)) fun _ _ => trivial
 
 /-! ### An accepted quote -/
 
@@ -252,24 +269,24 @@ theorem reducing_needs_no_check (p : Policy.Pool) (ix context other : ByteArray)
     (red : Reduces (rowOf ix)) (look : lookOf context slot = lookOf other slot') :
     (Policy.quote p (askOf ix context slot)).eval = (Policy.quote p (askOf ix other slot')).eval :=
   quote_reducing p _ _ red rfl rfl rfl rfl rfl rfl rfl (congrArg (fun l => l.1) look)
-    (congrArg (fun l => l.2.1) look) (congrArg (fun l => l.2.2) look)
+    (congrArg (fun l => l.2.1) look) (congrArg (fun l => l.2.2.1) look)
 
-/-- **The answer or the error depends only on the row, the pool's money, the settings and, for a fill that adds, on the
-check of its mark in its slot, for one that reduces, on the look.** Two requests that are taken and agree in these get the
+/-- **The answer or the error depends only on the row, the pool's money, the settings, the look and, for a fill that adds,
+on the check of its mark in its slot.** Two requests that are taken and agree in these get the
 same, whoever sends them, in whatever transaction, under whatever number and with whatever else in the accounts. -/
 theorem answer_depends_only_on_row_money_settings_check (x y : Inputs (Fin 3)) (slot slot' : UInt64) (hx : Taken x)
     (hy : Taken y) (row : rowOf x.ix = rowOf y.ix) (settings : settingsOf (x.acct 0).data = settingsOf (y.acct 0).data)
     (money : moneyOf (x.acct 1).data = moneyOf (y.acct 1).data)
     (check : Reduces (rowOf x.ix) ∨
       checkOf (x.acct 0).data slot (rowOf x.ix).mark = checkOf (y.acct 0).data slot' (rowOf x.ix).mark)
-    (look : Reduces (rowOf x.ix) → lookOf (x.acct 0).data slot = lookOf (y.acct 0).data slot') :
+    (look : lookOf (x.acct 0).data slot = lookOf (y.acct 0).data slot') :
     answered x slot = answered y slot' := by
   have pool : poolOf (x.acct 0).data (x.acct 1).data = poolOf (y.acct 0).data (y.acct 1).data := by
     unfold poolOf
     rw [settings, money]
   rw [answer_is_the_rule x slot hx, answer_is_the_rule y slot' hy, pool]
   by_cases red : Reduces (rowOf x.ix)
-  · rw [reducing_needs_no_check _ x.ix _ (y.acct 0).data _ slot' red (look red)]
+  · rw [reducing_needs_no_check _ x.ix _ (y.acct 0).data _ slot' red look]
     unfold askOf
     rw [row]
   · have same := check.resolve_left red
@@ -283,7 +300,12 @@ theorem answer_depends_only_on_row_money_settings_check (x y : Inputs (Fin 3)) (
       (by show (rowOf x.ix).bandBps = (rowOf y.ix).bandBps; rw [row])
         (by show (rowOf x.ix).makerContracts = (rowOf y.ix).makerContracts; rw [row])
       (by show (checkOf _ slot (rowOf x.ix).mark).1 = (checkOf _ slot' (rowOf y.ix).mark).1; rw [← row, same])
-      (by show (checkOf _ slot (rowOf x.ix).mark).2 = (checkOf _ slot' (rowOf y.ix).mark).2; rw [← row, same])]
+      (by show (checkOf _ slot (rowOf x.ix).mark).2.1 = (checkOf _ slot' (rowOf y.ix).mark).2.1; rw [← row, same])
+      (by show (checkOf _ slot (rowOf x.ix).mark).2.2 = (checkOf _ slot' (rowOf y.ix).mark).2.2; rw [← row, same])
+      (by show (lookOf _ slot).1 = (lookOf _ slot').1; rw [look])
+      (by show (lookOf _ slot).2.1 = (lookOf _ slot').2.1; rw [look])
+      (by show (lookOf _ slot).2.2.2.1 = (lookOf _ slot').2.2.2.1; rw [look])
+      (by show (lookOf _ slot).2.2.2.2 = (lookOf _ slot').2.2.2.2; rw [look])]
 
 /-- **The caller is no input**, for every refusal too, also those before the rule: with the same request to the same two
 accounts of the pool in the same slot the program decides the same, whoever signs and whatever stands in the third account
@@ -399,6 +421,11 @@ theorem init_accepted (d : Attempt PerpUpG0004.Matcher.entry 0 1) (ok : d.ok) :
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).checkGap = 0 ∧
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).lookPrice = 0 ∧
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).lookSlot = 0 ∧
+      (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).follower = 0 ∧
+      (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).high = 0 ∧
+      (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).low = 0 ∧
+      (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).priorHigh = 0 ∧
+      (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).priorLow = 0 ∧
       (d.account 0 (R := ByteArray) id).OnlyDataChanges ∧ d.OnlyChanges [d.key 0] := by
   have met := d.met (fun _ => initHandler) table init_row init_safe init_bounded ok (by decide) unique
   obtain ⟨_, _, specs, v, new, read, computed⟩ := met
@@ -438,7 +465,7 @@ theorem init_accepted (d : Attempt PerpUpG0004.Matcher.entry 0 1) (ok : d.ok) :
   query_ok [Query.arg, argPubkey] at read
   obtain ⟨_, head, fits, rfl⟩ := read
   rw [record]
-  exact ⟨head, fresh.1, fresh.2.1, marker, rfl, rfl, fits, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, only,
+  exact ⟨head, fresh.1, fresh.2.1, marker, rfl, rfl, fits, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, only,
     others⟩
 
 end PerpUpG0004.Matcher.Proofs

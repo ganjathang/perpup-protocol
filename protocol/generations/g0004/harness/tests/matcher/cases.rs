@@ -42,6 +42,10 @@ fn run(profile: &str) {
     w.svm.airdrop(&solana_signer::Signer::pubkey(&w.payer), 1_000_000_000_000).unwrap();
     // late enough for a look that is 151 slots old
     w.wait(1_000);
+    // at the same place in a bucket of the window as the cases' slot
+    while w.slot % 32 != 1_000 % 32 {
+        w.wait(1);
+    }
     let (portfolio, scratch) = (Address::new_unique(), Address::new_unique());
     let mut answered = 0;
     let all = cases();
@@ -67,6 +71,10 @@ fn run(profile: &str) {
         };
         account.data[88..96].copy_from_slice(&number(case, "lookPrice").to_le_bytes());
         account.data[96..104].copy_from_slice(&look_slot.to_le_bytes());
+        account.data[104..112].copy_from_slice(&number(case, "follower").to_le_bytes());
+        for (at, word) in [(112, "high"), (120, "low"), (128, "priorHigh"), (136, "priorLow")] {
+            account.data[at..at + 8].copy_from_slice(&number(case, word).to_le_bytes());
+        }
         w.svm.set_account(context, account).unwrap();
         let quote_accounts = vec![
             AccountMeta::new(context, false), AccountMeta::new_readonly(portfolio, false),

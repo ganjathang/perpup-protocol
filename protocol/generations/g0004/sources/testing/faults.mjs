@@ -34,6 +34,9 @@ const READERS = 'price:faulty_readers_are_caught';
 const OPENINGS = 'signed:faulty_openings_are_caught';
 const REDUCING = 'matcher:faulty_reducing_rules_are_caught';
 const inMatcher = (module, change) => ({ tests: [REDUCING], program: 'Matcher', module, change });
+const ofAdding = (module, change) => ({ tests: ['matcher:faulty_adding_rules_are_caught'], program: 'Matcher', module, change });
+/** Faults of what a `CheckMark` records from one check to the next, which takes the pool's price account. */
+const ofWindow = (module, change) => ({ tests: ['lp:faulty_windows_are_caught'], program: 'Matcher', module, change });
 /** One check of the price account that a curve opens on, left out. */
 const atOpening = line => ({ tests: [OPENINGS], program: 'Curve', module: 'Open', change: [line, 'pure ()'] });
 const inPrice = change => ({ tests: [READERS], program: 'Price', module: 'Program', change });
@@ -136,6 +139,16 @@ export const FAULTS = {
     'Scalar.require true errLookNeeded']),
   look_worse: inMatcher('Policy', ['let away := Math.select64 (now != 0) (against mark look takerBuys) 0', 'let away := (0 : UInt64)']),
   look_window: inMatcher('Program', ['slot - r.lookSlot <= Policy.LOOK_WAIT_SLOTS', 'slot - r.lookSlot < Policy.LOOK_WAIT_SLOTS']),
+  // the price of a fill that adds: the follower counts, and so does the look of the slot
+  adding_follower: ofAdding('Policy', ['let followed := against mark (recorded follower) takerBuys', 'let followed := (0 : UInt64)']),
+  adding_window: ofAdding('Policy', ['let line := Math.select64 (ticks <= priceRoom a.mark a.takerBuys)\n    (Math.select64 (wider <= ceiling) wider ceiling) wide', 'let line := wide']),
+  adding_look: ofAdding('Policy', ['let looked := Math.select64 (now != 0) (against mark (recorded look) takerBuys) 0', 'let looked := (0 : UInt64)']),
+  window_side: ofAdding('Policy', ['(Math.select64 (a.takerBuys != 0) a.high a.low)', 'a.high']),
+  window_expiry: ofAdding('Policy', ['(Math.select64 before w.high 0)', 'w.high']),
+  window_room: ofAdding('Policy', ['(ticks <= priceRoom a.mark a.takerBuys)\n    (Math.select64 (wider', 'true\n    (Math.select64 (wider']),
+  window_same: ofWindow('Policy', ['Math.select64 same (higher w.high p) p', 'p']),
+  window_roll: ofWindow('Policy', ['Math.select64 same w.priorHigh (Math.select64 next w.high 0)', 'Math.select64 same w.priorHigh 0']),
+  check_follower: ofWindow('Program', ['Math.select64 pyth 0 c.follower', '0']),
   init_head: { tests: ['matcher:an_init_with_a_byte_behind_the_op_is_refused'], program: 'Matcher', module: 'Program',
     change: ['Query.check ((← Query.arg 0) == 0) Err.invalidInstructionData', 'Query.check true Err.invalidInstructionData'] },
   pool_portfolio: { tests: ['lp:a_pool_portfolio_is_asked_for_while_the_market_stands'], program: 'Wrapper', module: 'LpMarket',

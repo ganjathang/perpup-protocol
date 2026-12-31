@@ -82,13 +82,53 @@ export function lineDistance(mark, knee, {halfSpread, skew, slope, baseCapacity}
 /** How far the look lies from the mark on the taker's side. */
 const against = (mark, look, buys) => (buys ? max(look - mark, 0n) : look !== 0n ? max(mark - look, 0n) : 0n);
 
+/** A recorded price counts only if it is one; else it is 0, which `against` does not count. */
+const recorded = price => (price <= MAX_PRICE ? price : 0n);
+
+/** The looks are kept in buckets of this many slots, as a shift of the slot: 32. */
+const WINDOW_SHIFT = 5n;
+const NO_WINDOW = {high: 0n, low: 0n, priorHigh: 0n, priorLow: 0n};
+const higher = (a, b) => max(a, b);
+const lower = (a, b) => (a === 0n ? b : b === 0n ? a : min(a, b));
+const bucket = slot => slot >> WINDOW_SHIFT;
+
+/**
+ * The highest and lowest look of a context's window that count in `slot`, as `{high, low}`, 0n for none: `window` is what
+ * `readContext` gives and `was` the slot of the last recorded look. Both buckets count in the bucket of that look, its own
+ * in the next, nothing later or without a look.
+ */
+export function countedWindow({high, low, priorHigh, priorLow}, was, slot) {
+  if (was !== 0n && bucket(was) === bucket(slot)) return {high: higher(high, priorHigh), low: lower(low, priorLow)};
+  if (was !== 0n && bucket(was) + 1n === bucket(slot)) return {high, low};
+  return {high: 0n, low: 0n};
+}
+
+/**
+ * What counts of the window after a `checkMark` that records the look `lookPrice` of `lookSlot` into `context`, as `quote`
+ * takes it in the slot of that check.
+ */
+export function windowAfter(context, {lookPrice, lookSlot}) {
+  if (lookSlot === 0n) return {high: 0n, low: 0n};
+  const was = context.lookSlot;
+  const price = recorded(lookPrice);
+  const same = was !== 0n && bucket(was) === bucket(lookSlot);
+  const next = was !== 0n && bucket(was) + 1n === bucket(lookSlot);
+  const kept = same
+    ? {...context, high: higher(context.high, price), low: lower(context.low, price)}
+    : {...NO_WINDOW, high: price, low: price, ...(next ? {priorHigh: context.high, priorLow: context.low} : {})};
+  return countedWindow(kept, lookSlot, lookSlot);
+}
+
 /**
  * `money` is booked capital plus locked margin, `ask` one row of Core's request. Nothing about the taker or their
  * transaction is asked. Returns `{price, qty}` or `{error}`.
  *
  * A fill that adds is quoted only after a `checkMark` of the same slot at the same mark, which the caller of this
- * function assumes; `ask.gapBps` is the distance that the check records, by which the half-spread of such a fill is
- * wider. A fill that reduces reads neither.
+ * function assumes. It is priced from the worst for the taker of three recorded prices: the mark, `ask.follower` and the
+ * look of this slot; its half-spread is wider by the distance from the mark to that price and by `ask.gapBps`, what the
+ * check records for a Pyth price. A buy also counts `ask.high`, a sale `ask.low`, the looks of the window that count in
+ * the slot (`windowAfter`): this widens the half-spread of the price line up to the ceiling and causes no refusal. A fill
+ * that reduces reads none of these.
  *
  * `ask.lookPrice` and `ask.lookSlot` are the last look that a `checkMark` recorded of the pool price (both 0n for none,
  * and for a Pyth source) and `ask.slot` the slot of the fill. A fill that reduces at a current mark goes by a look of
@@ -99,11 +139,12 @@ const against = (mark, look, buys) => (buys ? max(look - mark, 0n) : look !== 0n
  */
 export function quote({money, depth, ...settings}, ask) {
   const {takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts: held, gapBps = 0n, lookPrice = 0n, lookSlot = 0n,
-    slot = 0n} = ask;
+    slot = 0n, follower = 0n, high = 0n, low = 0n} = ask;
   if (!(unsigned(money) && unsigned(depth) && settingsFit(settings)
     && unsigned(takerBuys, 1n) && unsigned(oldPrice, 1n) && unsigned(makerSide, SIDE.short) && unsigned(held)
     && unsigned(qty) && qty > 0n && unsigned(mark, MAX_PRICE) && mark > 0n && unsigned(bandBps, BPS) && unsigned(gapBps)
-    && unsigned(lookPrice) && unsigned(lookSlot) && unsigned(slot))) {
+    && unsigned(lookPrice) && unsigned(lookSlot) && unsigned(slot) && unsigned(follower)
+    && unsigned(high) && unsigned(low))) {
     return {error: ERROR.invalidParams};
   }
   const buys = takerBuys !== 0n;
@@ -122,12 +163,17 @@ export function quote({money, depth, ...settings}, ask) {
   const band = mark * bandBps / BPS;
   const ticks = reduces ? min(band, priceRoom) : band;
   const ceiling = ticks * BPS / mark;
-  const wide = settings.halfSpread + gapBps;
+  const far = max(against(mark, recorded(follower), buys), lookNow ? against(mark, recorded(lookPrice), buys) : 0n);
+  const wide = settings.halfSpread + gapBps + ceil(far * BPS, mark);
+  const seen = against(mark, recorded(buys ? high : low), buys);
+  const wider = settings.halfSpread + gapBps + ceil(max(far, seen) * BPS, mark);
+  // the window counts only where no distance up to the band can leave the prices, so that it refuses nothing
+  const line = ticks <= priceRoom ? min(wider, ceiling) : wide;
   let distance = 0n;
   if (oldPrice === 0n) {
     distance = reduces
       ? min(ceil(mark * min(settings.halfSpread, ceiling), BPS) + (lookNow ? min(against(mark, lookPrice, buys), ticks) : 0n), ticks)
-      : lineDistance(mark, knee, {...settings, halfSpread: wide}, ceiling, held, size);
+      : lineDistance(mark, knee, {...settings, halfSpread: line}, ceiling, held, size);
   }
   // A fill that adds carries the line's full distance, at least the half-spread and the gap, or it is not quoted.
   if (!reduces && (wide > ceiling || distance > priceRoom)) return {error: ERROR.execPriceClamp};
@@ -214,7 +260,7 @@ export const checkMark = ({program, context, portfolio, market, adapter, price})
 
 /** What `CheckMark` reads of a price account. */
 const PRICE_LOOK = {kind: ['u8', 8], run: ['u32', 12], follower: ['u64', 16], price: ['u64', 73], conf: ['u64', 81],
-  publishTime: ['i64', 93], look: ['u64', 224], settled: ['u64', 296]};
+  publishTime: ['i64', 93], lookPrice: ['u64', 216], look: ['u64', 224], settled: ['u64', 296]};
 export const readPriceLook = data => fields(PRICE_LOOK, data);
 /** The record's kind of a Pyth source, and the samples after a silence that stand in for a settled record. */
 const PYTH_KIND = 2;
@@ -226,32 +272,37 @@ const MOST_AHEAD_SECONDS = 30n;
 const fresh = (time, now, most) => now - time <= most && time - now <= MOST_AHEAD_SECONDS;
 
 /**
- * What a fill that adds pays beyond the matcher's `halfSpread`, in basis points, behind a `CheckMark` in the slot and at
- * the time of `clock`: for a pool source the distance of the last look and of the mark from the follower, for Pyth what
- * the half-spread lacks to its least. `price` is what `readPriceLook` gives, `adapter` what `readAdapter` gives and
- * `market` what `readMarket` gives. Null where the check records nothing, so that such a fill is refused: the mark is not
- * of this slot or not the Adapter's recorded price, the recorded price is too old, or a pool source has no look in this
- * slot or is not warm. Ahead of a packet's own price steps, give it `afterPriceSteps`.
+ * What a `CheckMark` in the slot and at the time of `clock` records for a fill that adds, as `quote` takes it: `gapBps`,
+ * what the half-spread lacks to the least for a Pyth price and 0 for a pool price, the `follower`, the `lookPrice` and
+ * `lookSlot` of the last look, and `high` and `low`, what counts of the window with that look (all but the first 0n for a
+ * Pyth price). `price` is what `readPriceLook` gives, `adapter` what `readAdapter` gives, `market` what `readMarket` gives
+ * and `context` what `readContext` gives of the pool's matcher. Null where the check accepts no mark, so that such a fill is
+ * refused: the mark is not of this slot or not the Adapter's recorded price, the recorded price is too old, or a pool
+ * source has no look in this slot or is not warm. Ahead of a packet's own price steps, give it `afterPriceSteps`.
  */
-export function additionGap({price, adapter, market}, {slot, now}, halfSpread = WORKING.halfSpread) {
+export function additionRecord({price, adapter, market, context}, {slot, now}, halfSpread = WORKING.halfSpread) {
+  if (!context) throw new Error('the matcher context is needed: it holds the window of looks');
   const pyth = Number(price.kind) === PYTH_KIND;
   const mark = market.markPrice;
   const most = pyth ? POLICY.PYTH_MARK_MAX_AGE_SECONDS : POLICY.MARK_MAX_AGE_SECONDS;
   const warm = price.settled === 1n || (!pyth && Number(price.run) >= WARM_SAMPLES);
   if (market.lastOracleSlot !== slot || adapter.basePrice !== mark || mark === 0n || !fresh(adapter.baseTime, now, most)
     || !warm || (!pyth && price.look >> 16n !== slot)) return null;
-  if (pyth) return halfSpread < POLICY.PYTH_ADDING_HALF_SPREAD_BPS ? POLICY.PYTH_ADDING_HALF_SPREAD_BPS - halfSpread : 0n;
-  const away = mark > price.follower ? mark - price.follower : price.follower - mark;
-  return (price.look & 0xffffn) + away * BPS / mark + (away === 0n ? 0n : 1n);
+  if (pyth) {
+    const gapBps = halfSpread < POLICY.PYTH_ADDING_HALF_SPREAD_BPS ? POLICY.PYTH_ADDING_HALF_SPREAD_BPS - halfSpread : 0n;
+    return {gapBps, follower: 0n, lookPrice: 0n, lookSlot: 0n, high: 0n, low: 0n};
+  }
+  const look = {lookPrice: price.lookPrice, lookSlot: price.look >> 16n};
+  return {gapBps: 0n, follower: price.follower, ...look, ...windowAfter(context, look)};
 }
 
 /**
- * The state that `additionGap` reads, behind a packet's own `recordPrice` and `refreshIfStale` in the slot of `clock`: the
+ * The state that `additionRecord` reads, behind a packet's own `recordPrice` and `refreshIfStale` in the slot of `clock`: the
  * Adapter takes the publication of `price` if it is new and usable, and the market takes one crank towards the recorded
  * price unless it has its mark of this slot already; without a mark only an empty market takes one, of at least 10,000. So the gap is null where one packet's steps do not reach the price.
- * A pool source's look of this slot is not known ahead: it is taken to read the distance of the last one.
+ * A pool source's look of this slot is not known ahead: it is taken to read the price of the last one.
  */
-export function afterPriceSteps({price, adapter, market}, {slot, now}) {
+export function afterPriceSteps({price, adapter, market, context}, {slot, now}) {
   const usable = price.price !== 0n && price.price <= MAX_PRICE && price.conf <= price.price * adapter.maxConfBps / BPS
     && fresh(price.publishTime, now, adapter.maxFeedAge);
   const older = price.publishTime < adapter.baseSeen;
@@ -264,6 +315,7 @@ export function afterPriceSteps({price, adapter, market}, {slot, now}) {
   return {
     price: Number(price.kind) === PYTH_KIND ? price : {...price, look: slot << 16n | (price.look & 0xffffn)},
     adapter: held,
+    context,
     market: cranks ? {...market, markPrice: markAfterStep(market, held.basePrice, slot), lastOracleSlot: slot} : market,
   };
 }
@@ -273,7 +325,9 @@ export const initMatcher = ({program, context, ...settings}) =>
   ({programId: program, keys: [payer(context)], data: initData(settings)});
 
 const CONTEXT = {marker: ['u32', 0], status: ['u32', 4], seq: ['u64', 8], price: ['u64', 16], qty: ['u64', 24],
-  checkSlot: ['u64', 32], checkMark: ['u64', 40], checkGap: ['u64', 48], adapter: ['key', 56], portfolio: ['key', 144], marketId: ['u64', 176], depth: ['u64', 184], halfSpread: ['u64', 192], skew: ['u64', 200],
+  checkSlot: ['u64', 32], checkMark: ['u64', 40], checkGap: ['u64', 48], adapter: ['key', 56],
+  lookPrice: ['u64', 88], lookSlot: ['u64', 96], follower: ['u64', 104],
+  high: ['u64', 112], low: ['u64', 120], priorHigh: ['u64', 128], priorLow: ['u64', 136], portfolio: ['key', 144], marketId: ['u64', 176], depth: ['u64', 184], halfSpread: ['u64', 192], skew: ['u64', 200],
   slope: ['u64', 208], maxOi: ['u64', 216], baseCapacity: ['u64', 224]};
 
 export const readContext = data =>

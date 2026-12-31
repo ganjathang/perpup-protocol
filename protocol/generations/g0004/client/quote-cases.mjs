@@ -4,7 +4,7 @@
 // The cases that the harness runs through the compiled matcher and that `matcher.mjs` must answer the same way.
 // `node quote-cases.mjs` prints them as JSON.
 import {pathToFileURL} from 'node:url';
-import {MAX_OI, MAX_PRICE, POS_SCALE, capacity, money, quote, workingSettings} from './matcher.mjs';
+import {MAX_OI, MAX_PRICE, POS_SCALE, capacity, countedWindow, money, quote, workingSettings} from './matcher.mjs';
 
 const U64_MAX = (1n << 64n) - 1n;
 /** The slot of every case; `lookSlot` is counted against it. */
@@ -55,13 +55,18 @@ function randomCase(r) {
   const qty = r.chance(5) ? r.pick([U64_MAX, 1n, 0n]) : around() + (r.chance(50) ? 1n : 0n);
   const bandBps = r.chance(70) ? 1_667n : r.pick([0n, 1n, 21n, 23n, 200n, 10_000n, 10_001n, r.below(10_001n)]);
   // the last look: none, of this slot, or so many slots old, around the mark, far from it or no price
-  const lookSlot = r.pick([0n, SLOT, SLOT - 1n, SLOT - 150n, SLOT - 151n]);
+  const lookSlot = r.pick([0n, SLOT, SLOT - 1n, SLOT - 8n, SLOT - 9n, SLOT - 40n, SLOT - 41n, SLOT - 150n, SLOT - 151n]);
   const step = mark / 200n;
   const lookPrice = lookSlot === 0n ? 0n
     : r.pick([0n, mark, mark + step, mark - step, min(2n * mark, MAX_PRICE), r.scaled(MAX_PRICE)]);
+  // the follower of that check: none, at the mark, near it, far from it or no price
+  const follower = r.pick([0n, mark, mark, mark + step, mark - step, min(2n * mark, MAX_PRICE), r.scaled(MAX_PRICE), U64_MAX]);
+  // the window of looks: each word none, at the mark, near it, far from it or no price
+  const word = () => r.pick([0n, 0n, mark, mark + step, mark - step, min(2n * mark, MAX_PRICE), r.scaled(MAX_PRICE)]);
+  const [high, low, priorHigh, priorLow] = [word(), word(), word(), word()];
   return {
     capital, totalLockedMm, depth, halfSpread, skew, slope, maxOi, baseCapacity,
-    takerBuys: r.below(2n), oldPrice: r.chance(12) ? 1n : 0n, makerSide, qty, mark, bandBps, makerContracts, lookPrice, lookSlot,
+    takerBuys: r.below(2n), oldPrice: r.chance(12) ? 1n : 0n, makerSide, qty, mark, bandBps, makerContracts, lookPrice, lookSlot, follower, high, low, priorHigh, priorLow,
   };
 }
 
@@ -71,7 +76,7 @@ function edgeCases() {
   const add = over => cases.push({
     capital: 1_500n * POS_SCALE, totalLockedMm: 0n, depth: U64_MAX, halfSpread: 20n, skew: 3n, slope: 200n,
     maxOi: 200n * POS_SCALE, baseCapacity: 100n * POS_SCALE, takerBuys: 1n, oldPrice: 0n, makerSide: 2n, qty: 1n, mark: POS_SCALE, bandBps: 1_667n,
-    makerContracts: 0n, lookPrice: 0n, lookSlot: 0n, ...over,
+    makerContracts: 0n, lookPrice: 0n, lookSlot: 0n, follower: 0n, high: 0n, low: 0n, priorHigh: 0n, priorLow: 0n, ...over,
   });
   const working = workingSettings({money: 1_500n * POS_SCALE, depth: U64_MAX, mark: POS_SCALE, maxOi: 200n * POS_SCALE});
   for (const takerBuys of [0n, 1n]) {
@@ -114,6 +119,26 @@ function edgeCases() {
       }
     }
   }
+  // a fill that adds, by where the follower and the look of its slot lie
+  for (const takerBuys of [0n, 1n]) {
+    const makerSide = takerBuys === 1n ? 2n : 1n;
+    for (const follower of [0n, POS_SCALE - 5_000n, POS_SCALE, POS_SCALE + 5_000n, POS_SCALE - 500_000n, POS_SCALE + 500_000n]) {
+      for (const lookPrice of [0n, POS_SCALE - 5_000n, POS_SCALE + 5_000n, POS_SCALE - 500_000n, POS_SCALE + 500_000n]) {
+        for (const lookSlot of [SLOT, SLOT - 1n]) add({takerBuys, makerSide, qty: POS_SCALE, follower, lookPrice, lookSlot});
+      }
+    }
+  }
+  // a fill that adds, by the window and by the age of the last look
+  for (const takerBuys of [0n, 1n]) {
+    const makerSide = takerBuys === 1n ? 2n : 1n;
+    for (const lookSlot of [0n, SLOT, SLOT - 8n, SLOT - 9n, SLOT - 40n, SLOT - 41n]) {
+      for (const far of [5_000n, 500_000n]) {
+        const [high, low] = [POS_SCALE + far, POS_SCALE - far];
+        add({takerBuys, makerSide, qty: POS_SCALE, lookSlot, high, low});
+        add({takerBuys, makerSide, qty: POS_SCALE, lookSlot, priorHigh: high, priorLow: low});
+      }
+    }
+  }
   return cases;
 }
 
@@ -123,7 +148,7 @@ export function cases(count = 2_000, seed = 1n) {
   return all.map(c => {
     const pool = {money: money(c), depth: c.depth, halfSpread: c.halfSpread, skew: c.skew, slope: c.slope, maxOi: c.maxOi,
       baseCapacity: c.baseCapacity};
-    return {...c, slot: SLOT, expect: quote(pool, {...c, slot: SLOT})};
+    return {...c, slot: SLOT, expect: quote(pool, {...c, ...countedWindow(c, c.lookSlot, SLOT), slot: SLOT})};
   });
 }
 

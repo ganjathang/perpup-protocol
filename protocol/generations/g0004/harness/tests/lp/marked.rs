@@ -5,6 +5,11 @@
 // after no recent look.
 
 impl World {
+    /// The clock at `slot`, with the seconds that the slots up to it take.
+    fn to_slot(&mut self, slot: u64) {
+        let (at, now) = self.now();
+        self.clock(slot, now + generation_4_harness::seconds_of(slot - at));
+    }
     /// Changes one word of the pool's price account, as a later look of the price program would.
     fn set_price_word(&mut self, p: &Pool, at: usize, value: u64) {
         let mut data = self.data(p.price());
@@ -34,8 +39,10 @@ impl World {
     }
 }
 
-fn marked() -> (World, Pool, u64) {
-    let (mut world, p) = World::graduated();
+fn marked() -> (World, Pool, u64) { marked_with(&[]) }
+
+fn marked_with(replaced: &[(&str, &str)]) -> (World, Pool, u64) {
+    let (mut world, p) = World::graduated_with(replaced);
     for user in ["alice", "bob"] { world.trader(user, 100 * USDC); }
     world.pass(4);
     world.priced_round(&p);
@@ -104,24 +111,110 @@ fn a_record_that_is_not_settled_takes_additions_only_while_it_is_warm() {
 }
 
 #[test]
-fn the_gap_widens_the_spread_of_additions_in_both_directions() {
+fn a_recorded_price_beyond_the_mark_widens_additions_in_both_directions() {
     let (world, p, quantity) = marked();
     let mark = world.mark(&p);
     for buys in [true, false] {
         let plain = world.adds(&p, "alice", buys, quantity, |_| {}).unwrap();
-        // The look was 3% from M.
-        let looked = |w: &mut World| { let slot = w.now().0; w.set_price_word(&p, 224, slot << 16 | 300) };
-        let mut wider = world.clone();
-        // `checks_mark` in the packet writes the look's slot; the distance goes in after it.
-        let ixs = wider.packet_of(&p, "alice", buys, quantity);
-        looked(&mut wider);
-        let out = send(&mut wider, &[&wallet("alice")], &ixs);
-        assert!(out.accepted, "{}", out.error);
-        let added = wider.filled_at(&p).abs_diff(mark) - plain.abs_diff(mark);
-        assert!(added.abs_diff(mark * 300 / 10_000) <= mark / 10_000, "buys {buys}: {plain} {}", wider.filled_at(&p));
+        // 3% against the taker: the last look's price (216), or the follower (16).
+        let away = if buys { mark + mark * 3 / 100 } else { mark - mark * 3 / 100 };
+        for at in [216, 16] {
+            let wider = world.adds(&p, "alice", buys, quantity, |w| w.set_price_word(&p, at, away)).unwrap();
+            let added = wider.abs_diff(mark) - plain.abs_diff(mark);
+            assert!(added.abs_diff(mark * 3 / 100) <= mark / 10_000, "buys {buys}, word {at}: {plain} {wider}");
+        }
         // Wider than Core's band: refused.
-        let far = world.adds(&p, "alice", buys, quantity, |w| w.set_price_word(&p, 16, mark * 2));
-        assert!(far.is_err_and(|e| e.starts_with("Matcher")), "beyond the band");
+        let far = if buys { mark * 2 } else { mark / 2 };
+        for at in [216, 16] {
+            let refused = world.adds(&p, "alice", buys, quantity, |w| w.set_price_word(&p, at, far));
+            assert!(refused.is_err_and(|e| e.starts_with("Matcher")), "beyond the band");
+        }
+    }
+}
+
+/// One look far above the mark, recorded by a check: buys that add pay the band until its bucket and the next have passed,
+/// sales are not touched and no fill is refused. A silent window counts for nothing.
+#[test]
+fn a_look_widens_additions_until_its_bucket_and_the_next_have_passed() {
+    let (mut world, p, quantity) = marked();
+    let mark = world.mark(&p);
+    // early in a bucket
+    world.to_slot((world.now().0 / 32 + 1) * 32);
+    let paid = |world: &World, buys: bool| world.adds(&p, "alice", buys, quantity, |_| {}).unwrap().abs_diff(mark);
+    let plain = [paid(&world, true), paid(&world, false)];
+    let shown = world.u(p.price(), 216);
+    world.set_price_word(&p, 216, 2 * mark);
+    world.checked(&p);
+    world.set_price_word(&p, 216, shown);
+    let kept = world.u(p.matcher, 112);
+    assert_eq!(kept, 2 * mark, "the check recorded the look");
+    let wide = paid(&world, true);
+    assert!(wide > plain[0] + mark / 10, "{wide}");
+    assert_eq!(paid(&world, false), plain[1], "the other side");
+    // the last slot of its bucket, the first and the last of the next one
+    let bucket = world.u(p.matcher, 96) / 32;
+    for slot in [32 * bucket + 31, 32 * bucket + 32, 32 * bucket + 63] {
+        world.to_slot(slot);
+        assert_eq!(paid(&world, true), wide, "slot {slot}");
+    }
+    // the one after that
+    world.to_slot(32 * bucket + 64);
+    assert_eq!(paid(&world, true), plain[0]);
+    // a silent window: a look far above, then no check for two buckets
+    world.set_price_word(&p, 216, 2 * mark);
+    world.checked(&p);
+    world.set_price_word(&p, 216, shown);
+    world.to_slot(world.now().0 + 64);
+    assert_eq!(paid(&world, true), plain[0]);
+}
+
+/// Checks that are sent one after the other in one world, over several buckets of 32 slots, with one adding fill in the
+/// second. After each: the window's highest and lowest, those of the bucket before, the follower and the record's
+/// follower. Returns these and the fill's distance from the mark.
+fn windows(replaced: &[(&str, &str)]) -> (Vec<[u64; 6]>, u64, u64) {
+    let (mut world, p, quantity) = marked_with(replaced);
+    let mark = world.mark(&p);
+    // two buckets after any earlier check
+    let start = (world.now().0 / 32 + 3) * 32;
+    let (mut seen, mut paid) = (vec![], 0);
+    for (after, look) in [(0, 2 * mark), (1, mark / 2), (32, mark), (33, 3 * mark / 2), (64, mark), (128, mark)] {
+        world.to_slot(start + after);
+        let ixs = world.checks_mark(&p);
+        world.set_price_word(&p, 216, look);
+        world.must(&ixs, &[]);
+        let word = |at| world.u(p.matcher, at);
+        seen.push([word(112), word(120), word(128), word(136), word(104), world.u(p.price(), 16)]);
+        if after == 32 {
+            let ixs = world.packet_of(&p, "alice", true, quantity);
+            world.must(&ixs, &[&wallet("alice")]);
+            paid = world.filled_at(&p) - world.mark(&p);
+        }
+    }
+    (seen, mark, paid)
+}
+
+#[test]
+fn the_window_moves_on_from_one_check_to_the_next() {
+    let (seen, mark, paid) = windows(&[]);
+    let (low, high) = (mark / 2, 2 * mark);
+    let kept: Vec<[u64; 4]> = seen.iter().map(|w| [w[0], w[1], w[2], w[3]]).collect();
+    assert_eq!(kept, [[high, high, 0, 0], [high, low, 0, 0], [mark, mark, high, low], [3 * mark / 2, mark, high, low],
+        [mark, mark, 3 * mark / 2, mark], [mark, mark, 0, 0]]);
+    assert!(seen.iter().all(|w| w[4] == w[5] && w[4] != 0), "{seen:?}");
+    // the look of the bucket before still widens the fill to the band
+    assert!(paid > mark / 10, "{paid}");
+}
+
+/// Matchers that keep the window or the follower otherwise: each leaves another context than the built one.
+#[test]
+fn faulty_windows_are_caught() {
+    let words = |replaced: &[(&str, &str)]| windows(replaced).0;
+    let right = words(&[]);
+    for name in ["window_same", "window_roll", "check_follower"] {
+        println!("[changed build] {name}");
+        let path = format!("{}/fault_{name}.so", std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory"));
+        assert_ne!(words(&[("MATCHER", path.as_str())]), right, "{name}");
+        println!("[caught] {name}");
     }
 }
 
@@ -145,7 +238,8 @@ fn the_check_takes_only_the_pools_own_accounts() {
 }
 
 /// The price falls at once; the record's M follows at 0.5% per sample, as the price program caps it. One taker sells
-/// the most the pool takes at the moment that pays best, with the gap in the spread and with a gap of zero.
+/// the most the pool takes at the moment that pays best, with M and the look recorded as they are, and with both
+/// standing on the mark.
 #[test]
 fn replay_of_a_crash() {
     for fall in [500u64, 1_000, 3_000] {
@@ -163,10 +257,10 @@ fn replay_of_a_crash() {
                 world.next_round(&p, follower);
                 world.crank(&p);
                 let now = world.mark(&p);
-                let gap = if with == 1 { (follower.abs_diff(spot) * 10_000).div_ceil(follower) } else { 0 };
-                // The record of the case without the gap says that spot stands on M.
+                let (m, look) = if with == 1 { (follower, spot) } else { (now, now) };
                 let filled = world.adds(&p, "alice", false, quantity, |w| {
-                    if with == 0 { w.set_price_word(&p, 16, now) } else { w.set_price_word(&p, 224, w.now().0 << 16 | gap) }
+                    w.set_price_word(&p, 16, m);
+                    w.set_price_word(&p, 216, look);
                 });
                 if let Ok(price) = filled {
                     *total = (*total).max((i128::from(price) - i128::from(spot)) * i128::from(quantity) / 1_000_000);
@@ -174,22 +268,22 @@ fn replay_of_a_crash() {
                 if now == spot { break; }
             }
         }
-        println!("[replay] fall {fall} bps: the pool overpays at most {} without the gap and {} with it, in quote units; notional {}",
+        println!("[replay] fall {fall} bps: the pool overpays at most {} on the mark alone and {} on the three prices, in quote units; notional {}",
             paid[0], paid[1], u128::from(quantity) * u128::from(mark) / 1_000_000);
         assert!(paid[1] <= 0 && paid[0] > 0, "{paid:?}");
     }
 }
 
-/// The client's figure for what an adding fill pays beyond the half-spread is the one that `CheckMark` records, and it
-/// gives none where the check records nothing: for the state the check meets, and ahead of the packet's own steps.
+/// What the client says a `CheckMark` records for an adding fill is what it records, and it gives nothing where the check
+/// accepts no mark: for the state the check meets, and ahead of the packet's own steps.
 #[test]
-fn the_clients_gap_is_the_one_the_check_records() {
+fn the_clients_record_is_the_one_the_check_makes() {
     let (start, p, quantity) = marked();
     let mark = start.mark(&p);
-    // Each case with whether the check records the mark, and the least gap it records then.
-    let cases: [(&str, bool, u64); 6] = [("fresh", true, 0), ("disturbed", true, 1), ("pyth", true, 20),
-        ("stepped", false, 0), ("old base time", false, 0), ("other slot", false, 0)];
-    for (name, records, least) in cases {
+    // Each case with whether the check accepts the mark.
+    let cases = [("fresh", true), ("disturbed", true), ("pyth", true), ("stepped", false), ("old base time", false),
+        ("other slot", false)];
+    for (name, records) in cases {
         let mut world = start.clone();
         if name == "stepped" {
             // With a position open, a publication further from the mark than one step reaches.
@@ -227,34 +321,46 @@ fn the_clients_gap_is_the_one_the_check_records() {
             _ => {}
         }
         // Ahead of the packet: only where the packet brings its own price steps.
-        let ahead = (checks.len() > 1).then(|| world.told_gap(&p, true));
+        let ahead = (checks.len() > 1).then(|| world.told_record(&p, true));
         world.must(&checks, &[]);
-        let recorded = (world.u(p.matcher, 32) == world.now().0).then(|| world.u(p.matcher, 48));
-        println!("[measure] {name}: gap {recorded:?} bps");
+        // the Pyth addition, the follower, the look's price and its slot, and what counts of the window in that slot
+        let recorded = (world.u(p.matcher, 32) == world.now().0).then(|| {
+            let word = |at| world.u(p.matcher, at);
+            let low = [word(120), word(136)].into_iter().filter(|w| *w != 0).min().unwrap_or(0);
+            [word(48), word(104), word(88), word(96), word(112).max(word(128)), low]
+        });
+        println!("[measure] {name}: record {recorded:?}");
         assert_eq!(recorded.is_some(), records, "{name}");
-        assert!(recorded.unwrap_or(least) >= least, "{name}: {recorded:?}");
-        let expected = recorded.map_or("null".to_string(), |gap| gap.to_string());
-        assert_eq!(world.told_gap(&p, false), expected, "{name}");
+        match (name, recorded) {
+            ("pyth", Some(r)) => assert_eq!(r, [20, 0, 0, 0, 0, 0]),
+            (_, Some(r)) => assert!(r[0] == 0 && r[1] != 0 && r[2] != 0 && r[3] == world.now().0 && r[4] >= r[2] && r[5] <= r[2] && r[5] != 0,
+                "{name}: {r:?}"),
+            _ => {}
+        }
+        let expected = recorded.map_or("null".to_string(), |r| r.map(|v| v.to_string()).join(" "));
+        assert_eq!(world.told_record(&p, false), expected, "{name}");
         if let Some(told) = ahead { assert_eq!(told, expected, "{name}: ahead of the price steps"); }
     }
 }
 
 impl World {
-    /// The client's `additionGap` for the accounts as they stand, with `ahead` behind its `afterPriceSteps`.
-    fn told_gap(&self, p: &Pool, ahead: bool) -> String {
+    /// The client's `additionRecord` for the accounts as they stand, with `ahead` behind its `afterPriceSteps`.
+    fn told_record(&self, p: &Pool, ahead: bool) -> String {
         let (slot, now) = self.now();
         let hex = |key| self.data(key).iter().map(|b| format!("{b:02x}")).collect::<String>();
         let script = format!(
-            "import {{additionGap, afterPriceSteps, readPriceLook}} from '{client}/matcher.mjs';\
+            "import {{additionRecord, afterPriceSteps, readPriceLook}} from '{client}/matcher.mjs';\
              import {{readAdapter}} from '{client}/adapter-accounts.mjs';\
              import {{readMarket}} from '{client}/core-accounts.mjs';\
+             import {{readContext}} from '{client}/matcher.mjs';\
              const at = hex => ({{owner: 'p', data: Buffer.from(hex, 'hex')}});\
              const clock = {{slot: {slot}n, now: {now}n}};\
-             let state = {{price: readPriceLook(at('{price}').data), adapter: readAdapter(at('{adapter}'), 'p'), market: readMarket(at('{market}'), 'p')}};\
+             let state = {{price: readPriceLook(at('{price}').data), adapter: readAdapter(at('{adapter}'), 'p'), market: readMarket(at('{market}'), 'p'), context: readContext(at('{context}').data)}};\
              if ({ahead}) state = afterPriceSteps(state, clock);\
-             console.log(String(additionGap(state, clock, {half_spread}n)));",
+             const r = additionRecord(state, clock, {half_spread}n);\
+             console.log(r ? [r.gapBps, r.follower, r.lookPrice, r.lookSlot, r.high, r.low].join(' ') : 'null');",
             client = concat!(env!("CARGO_MANIFEST_DIR"), "/../client"), price = hex(p.price()), adapter = hex(p.adapter),
-            market = hex(p.market), half_spread = self.line(p).half_spread);
+            market = hex(p.market), context = hex(p.matcher), half_spread = self.line(p).half_spread);
         let out = std::process::Command::new("node").args(["--input-type=module", "-e", &script]).output().expect("node");
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8(out.stdout).unwrap().trim().to_string()

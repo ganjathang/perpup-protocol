@@ -258,24 +258,25 @@ theorem silent_pays_mark (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) 
   have := reduce_always_quoted p a f v red (fun w => w.2.2.2 old)
   rwa [none, Nat.add_zero] at this
 
-/-- **A fill that adds to the pool carries at least the half-spread and the recorded distance**, rounded up to a tick,
-against the taker, whatever the mark and whoever asks. -/
+/-- **A fill that adds to the pool carries at least the half-spread, what a Pyth price adds and the distance to the worst
+recorded price**, rounded up to a tick, against the taker, whatever the mark and whoever asks. -/
 theorem adding_carries_half_spread (p : Pool) (a : Ask) (f : SettingsFit p) (g : GapFits a) (r : Answer)
     (adds : ¬ Reduces a) (ok : (quote p a).eval = .ok r) :
-    Spec.ceil (a.mark.toNat * (p.halfSpread.toNat + a.gapBps.toNat)) 10000
+    Spec.ceil (a.mark.toNat * (p.halfSpread.toNat + a.gapBps.toNat + farBpsN a)) 10000
       ≤ (if a.takerBuys ≠ 0 then r.price.toNat - a.mark.toNat else a.mark.toNat - r.price.toNat) := by
   have v := quote_valid p a r g ok
   obtain ⟨may, room, fits, q, pr⟩ := quote_answer p a f v r ok
   have old : a.oldPrice = 0 := (may.resolve_left adds).1
-  have half : wideN p a ≤ ceilingN a :=
+  have within : wideN p a ≤ ceilingN a :=
     Nat.le_of_not_lt fun short => fits ⟨adds, .inl short⟩
+  have half : wideN p a ≤ min (lineN p a) (ceilingN a) := Nat.le_min.mpr ⟨line_ge p a within, within⟩
   have size : 0 < sizeN p a := by unfold sizeN; have := v.qty; omega
   have least : Spec.ceil (a.mark.toNat * wideN p a) 10000 ≤ distanceN p a := by
     unfold distanceN
     rw [ite_eq_right (not_not_intro old), ite_eq_right adds]
-    have := (Spec.delta_bounds a.mark.toNat (kneeN p a) p.baseCapacity.toNat (wideN p a) p.skew.toNat
+    have := (Spec.delta_bounds a.mark.toNat (kneeN p a) p.baseCapacity.toNat (lineN p a) p.skew.toNat
       p.slope.toNat (ceilingN a) a.makerContracts.toNat _ size).1
-    rwa [Nat.min_eq_left half] at this
+    exact Nat.le_trans (Spec.ceil_mono (Nat.mul_le_mul_left _ half)) this
   change Spec.ceil (a.mark.toNat * wideN p a) 10000 ≤ _
   have far := distance_room p a v room fits
   unfold priceRoomN at far
@@ -285,20 +286,60 @@ theorem adding_carries_half_spread (p : Pool) (a : Ask) (f : SettingsFit p) (g :
   · omega
   · rw [ite_eq_right buys] at far; omega
 
-/-- **The recorded distance only widens the price.** Take one row with two recorded distances. Where the larger one is
-quoted, the smaller one is quoted too, for the same quantity, and not further from the mark: for the taker the price is
-the same or better. For a fill that reduces the pool both are the same. -/
-theorem gap_only_widens (p : Pool) (a b : Ask) (f : SettingsFit p) (g : GapFits a) (row : b = { a with gapBps := b.gapBps })
-    (less : b.gapBps.toNat ≤ a.gapBps.toNat) (r : Answer) (ok : (quote p a).eval = .ok r) :
+/-- **An addition is priced at the worst of three recorded prices**: a quoted fill that adds lies from the mark at least as
+far as the mark, the follower and the look of its slot do on the taker's side, and the half-spread beyond that. -/
+theorem adding_worst_of (p : Pool) (a : Ask) (f : SettingsFit p) (g : GapFits a) (r : Answer)
+    (adds : ¬ Reduces a) (ok : (quote p a).eval = .ok r) :
+    Spec.ceil (a.mark.toNat * (p.halfSpread.toNat + a.gapBps.toNat)) 10000 + farN a
+      ≤ (if a.takerBuys ≠ 0 then r.price.toNat - a.mark.toNat else a.mark.toNat - r.price.toNat) := by
+  have v := quote_valid p a r g ok
+  refine Nat.le_trans ?_ (adding_carries_half_spread p a f g r adds ok)
+  have m0 := v.mark0
+  have up := Spec.le_ceil_mul (a := farN a * 10000) m0
+  have more : a.mark.toNat * (p.halfSpread.toNat + a.gapBps.toNat) + farN a * 10000
+      ≤ a.mark.toNat * (p.halfSpread.toNat + a.gapBps.toNat + farBpsN a) := by
+    rw [Nat.mul_add a.mark.toNat (p.halfSpread.toNat + a.gapBps.toNat), Nat.mul_comm a.mark.toNat (farBpsN a)]
+    exact Nat.add_le_add_left up _
+  refine Nat.le_trans (Nat.le_of_eq ?_) (Spec.ceil_mono more)
+  unfold Spec.ceil
+  omega
+
+/-- **The exact price of an addition**: a quoted fill that adds is filled for the row's size, and its price lies from the
+mark, against the taker, by exactly the line's average from the half-spread `lineN`. -/
+theorem adding_exact_price (p : Pool) (a : Ask) (f : SettingsFit p) (g : GapFits a) (r : Answer)
+    (adds : ¬ Reduces a) (ok : (quote p a).eval = .ok r) :
+    r.qty.toNat = sizeN p a ∧
+      r.price.toNat = (if a.takerBuys ≠ 0 then
+          a.mark.toNat + Spec.delta a.mark.toNat (kneeN p a) p.baseCapacity.toNat (lineN p a) p.skew.toNat p.slope.toNat
+            (ceilingN a) a.makerContracts.toNat (sizeN p a)
+        else a.mark.toNat - Spec.delta a.mark.toNat (kneeN p a) p.baseCapacity.toNat (lineN p a) p.skew.toNat p.slope.toNat
+            (ceilingN a) a.makerContracts.toNat (sizeN p a)) := by
+  have v := quote_valid p a r g ok
+  obtain ⟨may, -, -, q, pr⟩ := quote_answer p a f v r ok
+  have old : a.oldPrice = 0 := (may.resolve_left adds).1
+  have far : distanceN p a = Spec.delta a.mark.toNat (kneeN p a) p.baseCapacity.toNat (lineN p a) p.skew.toNat
+      p.slope.toNat (ceilingN a) a.makerContracts.toNat (sizeN p a) := by
+    unfold distanceN
+    rw [ite_eq_right (not_not_intro old), ite_eq_right adds]
+  exact ⟨q, far ▸ pr⟩
+
+/-- **Recorded prices nearer the mark only widen the price less.** Take one row with two recorded followers or Pyth
+additions, the second giving no wider half-spread. Where the first is quoted, the second is quoted too, for the same
+quantity, and not further from the mark: for the taker the price is the same or better. For a fill that reduces the pool
+both are the same. -/
+theorem gap_only_widens (p : Pool) (a b : Ask) (f : SettingsFit p) (g : GapFits a)
+    (row : b = { a with gapBps := b.gapBps, follower := b.follower })
+    (gaps : b.gapBps.toNat ≤ a.gapBps.toNat) (less : wideN p b ≤ wideN p a) (r : Answer)
+    (ok : (quote p a).eval = .ok r) :
     ∃ s, (quote p b).eval = .ok s ∧ s.qty = r.qty ∧
       (a.takerBuys ≠ 0 → s.price.toNat ≤ r.price.toNat) ∧ (a.takerBuys = 0 → r.price.toNat ≤ s.price.toNat) := by
   have va := quote_valid p a r g ok
   obtain ⟨may, room, fits, q, pr⟩ := quote_answer p a f va r ok
-  generalize b.gapBps = gap at row less
+  generalize b.gapBps = gap, b.follower = followed at row
   subst row
-  have vb : Valid { a with gapBps := gap } :=
-    ⟨va.mark0, va.mark, va.band, va.qty, g.imp id fun h => Nat.lt_of_le_of_lt less h⟩
-  have near : distanceN p { a with gapBps := gap } ≤ distanceN p a := by
+  have vb : Valid { a with gapBps := gap, follower := followed } :=
+    ⟨va.mark0, va.mark, va.band, va.qty, g.imp id fun h => Nat.lt_of_le_of_lt gaps h⟩
+  have near : distanceN p { a with gapBps := gap, follower := followed } ≤ distanceN p a := by
     unfold distanceN
     show (if a.oldPrice ≠ 0 then _ else if Reduces a then _ else _) ≤ _
     split
@@ -306,17 +347,39 @@ theorem gap_only_widens (p : Pool) (a b : Ask) (f : SettingsFit p) (g : GapFits 
     split
     · exact Nat.le_refl _
     · refine Spec.delta_mono _ _ _ _ _ ?_
-      show p.halfSpread.toNat + gap.toNat ≤ p.halfSpread.toNat + a.gapBps.toNat
-      omega
+      have wider : widerN p { a with gapBps := gap, follower := followed } ≤ widerN p a := by
+        have split : ∀ x : Ask, x.mark = a.mark → widerN p x = max (wideN p x)
+            (p.halfSpread.toNat + x.gapBps.toNat + Spec.ceil (windowFarN x * 10000) a.mark.toNat) := by
+          intro x same
+          unfold widerN wideN farBpsN
+          rw [same]
+          have up : ∀ n m : Nat, Spec.ceil (max n m * 10000) a.mark.toNat
+              = max (Spec.ceil (n * 10000) a.mark.toNat) (Spec.ceil (m * 10000) a.mark.toNat) := by
+            intro n m
+            rcases Nat.le_total n m with h | h
+            · rw [Nat.max_eq_right h, Nat.max_eq_right (Spec.ceil_mono (Nat.mul_le_mul_right _ h))]
+            · rw [Nat.max_eq_left h, Nat.max_eq_left (Spec.ceil_mono (Nat.mul_le_mul_right _ h))]
+          rw [up]
+          omega
+        rw [split a rfl, split { a with gapBps := gap, follower := followed } rfl]
+        have same : windowFarN { a with gapBps := gap, follower := followed } = windowFarN a := rfl
+        rw [same]
+        show max _ (p.halfSpread.toNat + gap.toNat + _) ≤ max _ (p.halfSpread.toNat + a.gapBps.toNat + _)
+        have narrower : gap.toNat ≤ a.gapBps.toNat := gaps
+        omega
+      unfold lineN
+      show (if ticksN a ≤ priceRoomN a then min _ (ceilingN a) else _) ≤
+        (if ticksN a ≤ priceRoomN a then min _ (ceilingN a) else _)
+      split
+      · omega
+      · exact less
   have still : ¬ Waits a := quoted_not_waiting p a f va r ok
-  have uncut : ¬ CutOff p { a with gapBps := gap } := fun cut => fits ⟨cut.1, by
+  have uncut : ¬ CutOff p { a with gapBps := gap, follower := followed } := fun cut => fits ⟨cut.1, by
     rcases cut.2 with h | h
-    · refine .inl (Nat.lt_of_lt_of_le h ?_)
-      show p.halfSpread.toNat + gap.toNat ≤ p.halfSpread.toNat + a.gapBps.toNat
-      omega
+    · exact .inl (Nat.lt_of_lt_of_le h less)
     · exact .inr (Nat.lt_of_lt_of_le h near)⟩
-  have may' : Allowed { a with gapBps := gap } := may
-  have room' : 0 < roomN p { a with gapBps := gap } := room
+  have may' : Allowed { a with gapBps := gap, follower := followed } := may
+  have room' : 0 < roomN p { a with gapBps := gap, follower := followed } := room
   rcases quote_cases p _ f vb with ⟨no, old, _⟩ | ⟨no, _, un, _⟩ | ⟨waits, _⟩ | ⟨_, _, empty, _⟩ | ⟨_, _, _, cut, _⟩ |
     ⟨_, _, _, _, s, h, qs, ps⟩
   · exact absurd (may'.resolve_left no).1 old
@@ -331,9 +394,140 @@ theorem gap_only_widens (p : Pool) (a b : Ask) (f : SettingsFit p) (g : GapFits 
     rw [ps, pr, ite_eq_right no, ite_eq_right no]
     exact Nat.sub_le_sub_left near _
 
-/-- Two rows of one side of the book at one price, one band and one recorded distance. -/
+set_option maxHeartbeats 1000000 in
+/-- **The window only widens the price and never refuses.** Take a row and the same row without it: they are refused alike
+and with the same error; where they are quoted, for the same quantity, the row with the window is priced no better for the
+taker. -/
+theorem window_only_widens (p : Pool) (a b : Ask) (f : SettingsFit p) (v : Valid a)
+    (row : b = { a with high := 0, low := 0 }) :
+    (∀ e, (quote p a).eval = .error e ↔ (quote p b).eval = .error e) ∧
+      (∀ r s, (quote p a).eval = .ok r → (quote p b).eval = .ok s → r.qty = s.qty ∧
+        (a.takerBuys ≠ 0 → s.price.toNat ≤ r.price.toNat) ∧ (a.takerBuys = 0 → r.price.toNat ≤ s.price.toNat)) := by
+  subst row
+  have vb : Valid { a with high := 0, low := 0 } := ⟨v.mark0, v.mark, v.band, v.qty, v.gap⟩
+  have none : windowFarN { a with high := 0, low := 0 } = 0 := by
+    unfold windowFarN awayN
+    have zero : recorded 0 = 0 := by decide
+    have same : (if a.takerBuys ≠ 0 then (0 : UInt64) else 0) = 0 := by split <;> rfl
+    show (if (1 : UInt64) = 0 then _ else if a.takerBuys ≠ 0 then (recorded _).toNat - a.mark.toNat
+      else if recorded _ = 0 then 0 else a.mark.toNat - (recorded _).toNat) = 0
+    rw [ite_eq_right (by decide), show (if a.takerBuys ≠ 0 then (0 : UInt64) else 0) = 0 from same, zero]
+    have : (0 : UInt64).toNat = 0 := by decide
+    split
+    · omega
+    · exact ite_eq_left rfl
+  have bare : widerN p { a with high := 0, low := 0 } = wideN p a := by
+    unfold widerN wideN farBpsN
+    rw [none, Nat.max_eq_left (Nat.zero_le _)]
+    rfl
+  have line : lineN p { a with high := 0, low := 0 } ≤ lineN p a ∨ ceilingN a < wideN p a := by
+    have least := wider_ge p a
+    unfold lineN
+    rw [bare]
+    show (if ticksN a ≤ priceRoomN a then min (wideN p a) (ceilingN a) else wideN p a) ≤
+      (if ticksN a ≤ priceRoomN a then min (widerN p a) (ceilingN a) else wideN p a) ∨ _
+    split <;> exact .inl (by omega)
+  have far : distanceN p { a with high := 0, low := 0 } ≤ distanceN p a ∨ ¬ Reduces a ∧ ceilingN a < wideN p a := by
+    by_cases r : Reduces a
+    · refine .inl (Nat.le_of_eq ?_)
+      by_cases o : a.oldPrice ≠ 0
+      · have one : distanceN p { a with high := 0, low := 0 } = 0 := ite_eq_left o
+        have two : distanceN p a = 0 := ite_eq_left o
+        omega
+      · have one : distanceN p { a with high := 0, low := 0 } = min (ticksN a) (baseN p a + againstN a) :=
+          (ite_eq_right o).trans (ite_eq_left r)
+        have two : distanceN p a = min (ticksN a) (baseN p a + againstN a) := (ite_eq_right o).trans (ite_eq_left r)
+        omega
+    rcases line with h | h
+    · refine .inl ?_
+      by_cases o : a.oldPrice ≠ 0
+      · have zero : distanceN p { a with high := 0, low := 0 } = 0 := ite_eq_left o
+        rw [zero]
+        exact Nat.zero_le _
+      · have one : distanceN p { a with high := 0, low := 0 } = _ := (ite_eq_right o).trans (ite_eq_right r)
+        have two : distanceN p a = _ := (ite_eq_right o).trans (ite_eq_right r)
+        rw [one, two]
+        exact Spec.delta_mono _ _ _ _ _ h
+    · exact .inr ⟨r, h⟩
+  have cut : CutOff p { a with high := 0, low := 0 } ↔ CutOff p a := by
+    by_cases over : ¬ Reduces a ∧ ceilingN a < wideN p a
+    · exact ⟨fun _ => ⟨over.1, .inl over.2⟩, fun _ => ⟨over.1, .inl over.2⟩⟩
+    by_cases r : Reduces a
+    · exact ⟨fun h => absurd r h.1, fun h => absurd r h.1⟩
+    have same : priceRoomN a < distanceN p { a with high := 0, low := 0 } ↔ priceRoomN a < distanceN p a := by
+      by_cases all : ticksN a ≤ priceRoomN a
+      · by_cases some : 0 < roomN p a
+        · have one := distance_le p a v some
+          have two := distance_le p { a with high := 0, low := 0 } vb some
+          have : ticksN { a with high := 0, low := 0 } = ticksN a := rfl
+          omega
+        · have empty : sizeN p a = 0 := by unfold sizeN; omega
+          have zero : ∀ x : Ask, x.makerContracts = a.makerContracts → ¬ Reduces x → sizeN p x = 0 →
+              distanceN p x = 0 := by
+            intro x _ adds none
+            by_cases o : x.oldPrice ≠ 0
+            · exact ite_eq_left o
+            · have line : distanceN p x = _ := (ite_eq_right o).trans (ite_eq_right adds)
+              rw [line, none]
+              unfold Spec.delta
+              rw [Nat.zero_mul]
+              unfold Spec.ceil
+              exact Nat.div_zero _
+          have two : sizeN p { a with high := 0, low := 0 } = 0 := empty
+          rw [zero a rfl r empty, zero { a with high := 0, low := 0 } rfl r two]
+      · have : lineN p { a with high := 0, low := 0 } = lineN p a := by
+          unfold lineN
+          show (if ticksN a ≤ priceRoomN a then _ else wideN p a) = _
+          rw [ite_eq_right all, ite_eq_right all]
+        have same : distanceN p { a with high := 0, low := 0 } = distanceN p a := by
+          unfold distanceN
+          show (if a.oldPrice ≠ 0 then _ else if Reduces a then _ else _) = _
+          rw [ite_eq_right r, ite_eq_right r, this]
+          rfl
+        rw [same]
+    constructor
+    · rintro ⟨adds, h | h⟩
+      · exact ⟨adds, .inl h⟩
+      · exact ⟨adds, .inr (same.mp h)⟩
+    · rintro ⟨adds, h | h⟩
+      · exact ⟨adds, .inl h⟩
+      · exact ⟨adds, .inr (same.mpr h)⟩
+  have allowed : Allowed { a with high := 0, low := 0 } ↔ Allowed a := Iff.rfl
+  have waits : Waits { a with high := 0, low := 0 } ↔ Waits a := Iff.rfl
+  have room : roomN p { a with high := 0, low := 0 } = roomN p a := rfl
+  have size : sizeN p { a with high := 0, low := 0 } = sizeN p a := rfl
+  have reduces : Reduces { a with high := 0, low := 0 } ↔ Reduces a := Iff.rfl
+  have old : ({ a with high := 0, low := 0 } : Ask).oldPrice = a.oldPrice := rfl
+  have checked : ({ a with high := 0, low := 0 } : Ask).checked = a.checked := rfl
+  have A := quote_cases p a f v
+  have B := quote_cases p _ f vb
+  rw [allowed, waits, room, size, reduces, old, checked, cut] at B
+  refine ⟨fun e => ?_, fun r s okA okB => ?_⟩
+  · rcases A with ⟨c1, c2, h⟩ | ⟨c1, c2, c3, h⟩ | ⟨c1, h⟩ | ⟨c1, c2, c3, h⟩ | ⟨c1, c2, c3, c4, h⟩ |
+      ⟨c1, c2, c3, c4, r, h, _⟩ <;>
+    rcases B with ⟨d1, d2, k⟩ | ⟨d1, d2, d3, k⟩ | ⟨d1, k⟩ | ⟨d1, d2, d3, k⟩ | ⟨d1, d2, d3, d4, k⟩ |
+      ⟨d1, d2, d3, d4, s, k, _⟩ <;>
+    first
+      | (rw [h, k]; done)
+      | (rw [h, k]; simp only [reduceCtorEq]; done)
+      | (exfalso; clear h k v vb f; have zero : (0 : UInt64).toNat = 0 := rfl; have one : (1 : UInt64).toNat = 1 := rfl; have two : (2 : UInt64).toNat = 2 := rfl; simp only [Allowed, Waits, Reduces, CutOff, ← UInt64.toNat_inj, ne_eq] at *; omega)
+  · obtain ⟨_, someA, fitsA, qa, pa⟩ := quote_answer p a f v r okA
+    obtain ⟨_, _, _, qb, pb⟩ := quote_answer p _ f vb s okB
+    have near : distanceN p { a with high := 0, low := 0 } ≤ distanceN p a :=
+      far.resolve_right fun h => fitsA ⟨h.1, .inl h.2⟩
+    refine ⟨UInt64.toNat_inj.mp (qa.trans qb.symm), fun buys => ?_, fun sells => ?_⟩
+    · have : ({ a with high := 0, low := 0 } : Ask).takerBuys ≠ 0 := buys
+      rw [pa, pb, ite_eq_left buys, ite_eq_left this]
+      exact Nat.add_le_add_left near _
+    · have no : ¬ a.takerBuys ≠ 0 := fun h => h sells
+      have no' : ¬ ({ a with high := 0, low := 0 } : Ask).takerBuys ≠ 0 := no
+      rw [pa, pb, ite_eq_right no, ite_eq_right no']
+      exact Nat.sub_le_sub_left near _
+
+/-- Two rows of one side of the book at one price, one band and the same recorded prices. -/
 def SameOffer (a b : Ask) : Prop :=
-  a.takerBuys = b.takerBuys ∧ a.mark = b.mark ∧ a.bandBps = b.bandBps ∧ a.oldPrice = b.oldPrice ∧ a.gapBps = b.gapBps
+  a.takerBuys = b.takerBuys ∧ a.mark = b.mark ∧ a.bandBps = b.bandBps ∧ a.oldPrice = b.oldPrice ∧ a.gapBps = b.gapBps ∧
+    a.follower = b.follower ∧ a.lookPrice = b.lookPrice ∧ a.lookNow = b.lookNow ∧ a.high = b.high ∧ a.low = b.low
 
 /-- **Splitting**: the one fill of both is dearer than two fills that add to the pool by less than one price tick per
 contract, where the three quotes are taken at the same mark and capacity. The two can also cost more than the one, as
@@ -349,8 +543,8 @@ theorem split_saves_under_a_tick (p : Pool) (whole first second : Ask)
     (fits : whole.qty.toNat ≤ roomN p whole) :
     distanceN p whole * whole.qty.toNat <
       distanceN p first * first.qty.toNat + distanceN p second * second.qty.toNat + whole.qty.toNat := by
-  obtain ⟨_, m1, b1, old1, g1⟩ := e1
-  obtain ⟨_, m2, b2, old2, g2⟩ := e2
+  obtain ⟨t1, m1, b1, old1, g1, f1, l1, n1, h1, w1⟩ := e1
+  obtain ⟨t2, m2, b2, old2, g2, f2, l2, n2, h2, w2⟩ := e2
   have o1 : first.oldPrice = 0 := old1.trans young
   have o2 : second.oldPrice = 0 := old2.trans young
   have c1 : first.makerContracts = whole.makerContracts := held
@@ -358,26 +552,40 @@ theorem split_saves_under_a_tick (p : Pool) (whole first second : Ask)
     intro a same; unfold kneeN capN; rw [same]
   have knee1 := knee first m1
   have knee2 := knee second m2
-  have wide1 : wideN p first = wideN p whole := by unfold wideN; rw [g1]
-  have wide2 : wideN p second = wideN p whole := by unfold wideN; rw [g2]
+  have wide1 : wideN p first = wideN p whole := by unfold wideN farBpsN farN; rw [g1, t1, m1, f1, l1, n1]
+  have wide2 : wideN p second = wideN p whole := by unfold wideN farBpsN farN; rw [g2, t2, m2, f2, l2, n2]
   have ceil1 : ceilingN first = ceilingN whole := by
     unfold ceilingN ticksN; rw [m1, b1, ite_eq_right adds.1, ite_eq_right adds.2.1]
   have ceil2 : ceilingN second = ceilingN whole := by
     unfold ceilingN ticksN; rw [m2, b2, ite_eq_right adds.1, ite_eq_right adds.2.2]
   have room : roomN p whole = p.maxOi.toNat - whole.makerContracts.toNat := by
     unfold roomN; rw [ite_eq_right adds.1]
+  have room1 : priceRoomN first = priceRoomN whole := by unfold priceRoomN; rw [t1, m1]
+  have room2 : priceRoomN second = priceRoomN whole := by unfold priceRoomN; rw [t2, m2]
+  have ticks1 : ticksN first = ticksN whole := by
+    unfold ticksN; rw [m1, b1, ite_eq_right adds.1, ite_eq_right adds.2.1]
+  have ticks2 : ticksN second = ticksN whole := by
+    unfold ticksN; rw [m2, b2, ite_eq_right adds.1, ite_eq_right adds.2.2]
+  have line1 : lineN p first = lineN p whole := by
+    have wider : widerN p first = widerN p whole := by
+      unfold widerN windowFarN farN; rw [g1, t1, m1, f1, l1, n1, h1, w1]
+    unfold lineN; rw [ticks1, room1, wider, ceil1, wide1]
+  have line2 : lineN p second = lineN p whole := by
+    have wider : widerN p second = widerN p whole := by
+      unfold widerN windowFarN farN; rw [g2, t2, m2, f2, l2, n2, h2, w2]
+    unfold lineN; rw [ticks2, room2, wider, ceil2, wide2]
   have size : sizeN p whole = whole.qty.toNat := by unfold sizeN; omega
   have size1 : sizeN p first = first.qty.toNat := by
     unfold sizeN roomN; rw [ite_eq_right adds.2.1, c1]; omega
   have size2 : sizeN p second = second.qty.toNat := by
     unfold sizeN roomN; rw [ite_eq_right adds.2.2, next]; omega
   have d : ∀ a : Ask, a.oldPrice = 0 → ¬ Reduces a → distanceN p a =
-      Spec.delta a.mark.toNat (kneeN p a) p.baseCapacity.toNat (wideN p a) p.skew.toNat p.slope.toNat (ceilingN a)
+      Spec.delta a.mark.toNat (kneeN p a) p.baseCapacity.toNat (lineN p a) p.skew.toNat p.slope.toNat (ceilingN a)
         a.makerContracts.toNat (sizeN p a) := by
     intro a old no
     unfold distanceN
     rw [ite_eq_right (fun h : a.oldPrice ≠ 0 => h old), ite_eq_right no]
-  rw [d whole young adds.1, d first o1 adds.2.1, d second o2 adds.2.2, size, size1, size2, m1, m2, knee1, knee2, wide1, wide2,
+  rw [d whole young adds.1, d first o1 adds.2.1, d second o2 adds.2.2, size, size1, size2, m1, m2, knee1, knee2, line1, line2,
     ceil1, ceil2, c1, next, both]
   exact Spec.delta_split _ _ _ _ _ _ _ _ _ _ q1 q2
 
@@ -459,15 +667,16 @@ theorem accepted_adding_is_checked (d : Attempt PerpUpG0004.Matcher.entry 2 3) (
   exact ⟨slot, mark, marked, old⟩
 
 /-- **Two accepted quotes agree**, whoever sent them and whatever else their transactions hold: with the same row, the same
-settings, the same money of the pool, for a fill that adds the same recorded distance and for one that reduces the same
-look, the context shows the same price and quantity. What is refused, and with which error, is
+settings, the same money of the pool, the same look and, for a fill that adds, the same recorded Pyth addition and
+follower, the context shows the same price and quantity. What is refused, and with which error, is
 `answer_depends_only_on_row_money_settings_check` and `caller_is_no_input`. -/
 theorem accepted_quotes_agree (d e : Attempt PerpUpG0004.Matcher.entry 2 3) (okd : d.ok) (oke : e.ok)
     (row : rowOf d.ix = rowOf e.ix)
-    (gap : Reduces (rowOf d.ix) ∨ (Context.readBytes (d.c.acctOrEmpty (d.key 0)).data).checkGap =
-      (Context.readBytes (e.c.acctOrEmpty (e.key 0)).data).checkGap)
-    (look : Reduces (rowOf d.ix) → lookOf (d.c.acctOrEmpty (d.key 0)).data d.c.slot =
-      lookOf (e.c.acctOrEmpty (e.key 0)).data e.c.slot)
+    (gap : Reduces (rowOf d.ix) ∨ ((Context.readBytes (d.c.acctOrEmpty (d.key 0)).data).checkGap =
+      (Context.readBytes (e.c.acctOrEmpty (e.key 0)).data).checkGap ∧
+      (Context.readBytes (d.c.acctOrEmpty (d.key 0)).data).follower =
+      (Context.readBytes (e.c.acctOrEmpty (e.key 0)).data).follower))
+    (look : lookOf (d.c.acctOrEmpty (d.key 0)).data d.c.slot = lookOf (e.c.acctOrEmpty (e.key 0)).data e.c.slot)
     (settings : settingsOf (d.c.acctOrEmpty (d.key 0)).data = settingsOf (e.c.acctOrEmpty (e.key 0)).data)
     (money : moneyOf (d.c.acctOrEmpty (d.key 1)).data = moneyOf (e.c.acctOrEmpty (e.key 1)).data) :
     (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).price =
@@ -481,7 +690,7 @@ theorem accepted_quotes_agree (d e : Attempt PerpUpG0004.Matcher.entry 2 3) (okd
     rw [settings, money] at quoted
     refine Except.ok.inj (quoted.symm.trans (Eq.trans ?_ quoted'))
     by_cases red : Reduces (rowOf d.ix)
-    · rw [reducing_needs_no_check _ _ _ (e.c.acctOrEmpty (e.key 0)).data _ e.c.slot red (look red)]
+    · rw [reducing_needs_no_check _ _ _ (e.c.acctOrEmpty (e.key 0)).data _ e.c.slot red look]
       unfold askOf
       rw [row]
     · have one : ∀ (x : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : x.ok) (_ : ¬ Reduces (rowOf x.ix)),
@@ -498,7 +707,9 @@ theorem accepted_quotes_agree (d e : Attempt PerpUpG0004.Matcher.entry 2 3) (okd
         (by show (rowOf d.ix).mark = (rowOf e.ix).mark; rw [row])
         (by show (rowOf d.ix).bandBps = (rowOf e.ix).bandBps; rw [row])
         (by show (rowOf d.ix).makerContracts = (rowOf e.ix).makerContracts; rw [row])
-        ((one d okd red).trans (one e oke (row ▸ red)).symm) (gap.resolve_left red)
+        ((one d okd red).trans (one e oke (row ▸ red)).symm) (gap.resolve_left red).1 (gap.resolve_left red).2
+        (congrArg (fun l => l.1) look) (congrArg (fun l => l.2.1) look) (congrArg (fun l => l.2.2.2.1) look)
+        (congrArg (fun l => l.2.2.2.2) look)
   subst same
   have fields := Context.readBytes_set (d.c.acctOrEmpty (d.key 0)).data
     [.header 0, .seq (byteArrayReadU64 d.ix 8), .price a.price, .qty a.qty] (Nat.le_of_eq size.symm)
@@ -529,7 +740,7 @@ theorem settings_stay (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
       omega)
   rw [← data] at fields
   simp only [List.foldl_cons, List.foldl_nil, Context.Put.apply] at fields
-  unfold settingsOf checkOf lookOf
+  unfold settingsOf checkOf lookOf windowOf
   rw [fields]
   exact ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl, fun _ => rfl⟩
 

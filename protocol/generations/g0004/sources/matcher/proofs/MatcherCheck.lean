@@ -68,6 +68,11 @@ theorem check_bounded (time : UInt64) : (checkHandler time).toUpdateN.Bounded :=
     | exact ⟨h2 _ _ (by decide), h1 _ _ (by decide)⟩
     | exact Context.fits_q.marketId size0 (by decide)
     | exact Context.fits_q.halfSpread size0 (by decide)
+    | exact Context.fits_q.lookSlot size0 (by decide)
+    | exact Context.fits_q.high size0 (by decide)
+    | exact Context.fits_q.low size0 (by decide)
+    | exact Context.fits_q.priorHigh size0 (by decide)
+    | exact Context.fits_q.priorLow size0 (by decide)
     | refine bind_bounded _ _ x ?_ (fun _ _ => ?_)
 
 /-! ### What the program computes -/
@@ -86,22 +91,30 @@ theorem four_bits (p q r s : Prop) [Decidable p] [Decidable q] [Decidable r] [De
       decide (p ∧ q ∧ r ∧ s) := by
   by_cases p <;> by_cases q <;> by_cases r <;> by_cases s <;> simp [*]
 
-/-- The recorded distance, where `away` is the distance of the follower: for a Pyth price what is missing from the least
-half-spread, else the last look's distance and `away`. -/
-def gapOf (c : Checking) (away : UInt64) : UInt64 :=
-  if c.kind = 2 then
-    if c.halfSpread ≤ PYTH_ADDING_HALF_SPREAD_BPS then PYTH_ADDING_HALF_SPREAD_BPS - c.halfSpread else 0
-  else (c.look &&& 0xFFFF) + away
+/-- What a Pyth price adds to the half-spread: what is missing from the least one. 0 for a pool price. -/
+def gapOf (kind halfSpread : UInt64) : UInt64 :=
+  if kind = 2 then
+    if halfSpread ≤ PYTH_ADDING_HALF_SPREAD_BPS then PYTH_ADDING_HALF_SPREAD_BPS - halfSpread else 0
+  else 0
+
+theorem gap_small (kind halfSpread : UInt64) : (gapOf kind halfSpread).toNat ≤ 50 := by
+  unfold gapOf
+  repeat' split
+  · next le =>
+    have : (PYTH_ADDING_HALF_SPREAD_BPS : UInt64).toNat = 50 := by decide
+    rw [UInt64.toNat_sub_of_le _ _ le]; omega
+  all_goals decide
 
 theorem check_computed (time : UInt64) (c : Checking) (slot : UInt64) (r : Recorded)
     (h : ((checkHandler time).compute c slot).eval = .ok r) :
-    ∃ away, (distanceBps c.mark c.follower).eval = .ok away ∧
-      r = ⟨if Good c slot time then slot else 0, if Good c slot time then c.mark else 0, gapOf c away,
-        if c.kind = 2 then 0 else c.spot, if c.kind = 2 then 0 else c.look >>> 16⟩ := by
+    r = ⟨if Good c slot time then slot else 0, if Good c slot time then c.mark else 0, gapOf c.kind c.halfSpread,
+      if c.kind = 2 then 0 else c.spot, if c.kind = 2 then 0 else c.look >>> 16, if c.kind = 2 then 0 else c.follower,
+      if c.kind = 2 then 0 else (keep c.window c.lookSlot (c.look >>> 16) c.spot).high,
+      if c.kind = 2 then 0 else (keep c.window c.lookSlot (c.look >>> 16) c.spot).low,
+      if c.kind = 2 then 0 else (keep c.window c.lookSlot (c.look >>> 16) c.spot).priorHigh,
+      if c.kind = 2 then 0 else (keep c.window c.lookSlot (c.look >>> 16) c.spot).priorLow⟩ := by
   unfold checkHandler at h
   dsimp only at h
-  obtain ⟨away, far, h⟩ := Scalar.eval_ok_bind.mp h
-  refine ⟨away, far, ?_⟩
   have h := (Scalar.eval_ok_pure.mp h).symm
   rw [h]
   have ok : ((Math.select64 (c.lastSlot == slot && c.basePrice == c.mark && c.mark != 0) 1 0 &&&
@@ -131,37 +144,6 @@ theorem check_computed (time : UInt64) (c : Checking) (slot : UInt64) (r : Recor
       · rw [ite_eq_right a]; simp only [a, false_or]
   rw [ok]
   simp only [Math.select64_eq, decide_eq_true_eq, beq_iff_eq, gapOf]
-
-theorem distance_small (mark follower away : UInt64) (h : (distanceBps mark follower).eval = .ok away)
-    (m : mark.toNat ≤ MAX_PRICE.toNat) (f : follower.toNat ≤ MAX_PRICE.toNat) : away.toNat ≤ 10 ^ 16 + 1 := by
-  unfold distanceBps at h
-  dsimp only at h
-  obtain ⟨whole, div, h⟩ := Scalar.eval_ok_bind.mp h
-  have h := (Scalar.eval_ok_pure.mp h).symm
-  have max : (MAX_PRICE : UInt64).toNat = 10 ^ 12 := by decide
-  rw [max] at m f
-  generalize dDef : Math.select64 (decide (mark ≤ follower)) (follower - mark) (mark - follower) = d at div h
-  have near : d.toNat ≤ 10 ^ 12 := by
-    rw [← dDef, Math.select64_eq]
-    split
-    · next le => rw [UInt64.toNat_sub_of_le _ _ (of_decide_eq_true le)]; omega
-    · next no =>
-      have : ¬ mark.toNat ≤ follower.toNat := fun le => no (decide_eq_true (UInt64.le_iff_toNat_le.mpr le))
-      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))]; omega
-  generalize Math.select64 (mark == 0) 1 mark = den at div
-  change (if den ≠ 0 ∧ d.toNat * BPS_DEN.toNat / den.toNat < 2 ^ 64 then _ else _) = _ at div
-  split at div
-  · next fits =>
-    have is := Except.ok.inj div
-    have bps : (BPS_DEN : UInt64).toNat = 10000 := by decide
-    have w : whole.toNat ≤ 10 ^ 16 := by
-      rw [← is, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits.2]
-      refine Nat.le_trans (Nat.div_le_self _ _) ?_
-      rw [bps]; omega
-    have one : (Math.select64 (d == 0) 0 1).toNat ≤ 1 := by rw [Math.select64_eq]; split <;> decide
-    rw [h, UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
-    omega
-  · cases div
 
 /-! ### In the words of the accounts -/
 
@@ -216,7 +198,12 @@ def seenBy (d : Attempt PerpUpG0004.Matcher.entry 3 5) : Checking :=
   ⟨(marketOf d).markPrice, (marketOf d).lastOracleSlot, (adapterOf d).basePrice, (adapterOf d).baseTime,
     (byteArrayRead (d.c.acctOrEmpty (d.key 4)).data Price.kind.toNat).toUInt64, priceWord d Price.run &&& 0xFFFFFFFF,
     priceWord d Price.mark, priceWord d Price.look, priceWord d Price.settled, (ctxOf d).halfSpread,
-    priceWord d Price.spot⟩
+    priceWord d Price.spot, (ctxOf d).lookSlot, ⟨(ctxOf d).high, (ctxOf d).low, (ctxOf d).priorHigh, (ctxOf d).priorLow⟩⟩
+
+/-- The window that a `CheckMark` leaves: the context's, moved on by the price account's last look. -/
+def keptBy (d : Attempt PerpUpG0004.Matcher.entry 3 5) : Window :=
+  keep ⟨(ctxOf d).high, (ctxOf d).low, (ctxOf d).priorHigh, (ctxOf d).priorLow⟩ (ctxOf d).lookSlot
+    (priceWord d Price.look >>> 16) (priceWord d Price.spot)
 
 theorem good_iff (d : Attempt PerpUpG0004.Matcher.entry 3 5) :
     Good (seenBy d) d.c.slot d.c.unixTimestamp ↔ Checked d := by
@@ -226,22 +213,30 @@ theorem good_iff (d : Attempt PerpUpG0004.Matcher.entry 3 5) :
   exact ⟨fun ⟨⟨a, b, c⟩, e, f, g⟩ => ⟨a, c, b, e, f, g⟩, fun h => ⟨⟨h.slot, h.price, h.mark⟩, h.look, h.settled, h.young⟩⟩
 
 /-- **What an accepted `CheckMark` writes.** Its accounts are the pool's (`Bound`). It writes the slot of the clock and the
-mark of that market where the mark is `Checked`, and 0 and 0 where it is not, the distance, and in either case the price
-and the slot of the price account's last look (0 and 0 for a Pyth price); everything else in the context stays, so do all
+mark of that market where the mark is `Checked`, and 0 and 0 where it is not, and in either case what a Pyth price adds to
+the half-spread, the price and the slot of the price account's last look, its follower `M` and the window moved on by that
+look (all 0 for a Pyth price); everything else in the context stays, so do all
 other accounts, and it calls no program. -/
 theorem check_records (d : Attempt PerpUpG0004.Matcher.entry 3 5) (ok : d.ok) :
-    Bound d ∧ (∃ gap, ((marketOf d).markPrice.toNat ≤ MAX_PRICE.toNat → (priceWord d Price.mark).toNat ≤ MAX_PRICE.toNat →
-        gap.toNat < 2 ^ 63) ∧
+    Bound d ∧ (∃ gap, gap = gapOf (seenBy d).kind (ctxOf d).halfSpread ∧ gap.toNat ≤ 50 ∧
       ((Checked d ∧ Context.readBytes (d.account 0 (R := ByteArray) id).new.data =
           { ctxOf d with
               checkSlot := d.c.slot, checkMark := (marketOf d).markPrice, checkGap := gap,
               lookPrice := if isPyth d then 0 else priceWord d Price.spot,
-              lookSlot := if isPyth d then 0 else priceWord d Price.look >>> 16 }) ∨
+              lookSlot := if isPyth d then 0 else priceWord d Price.look >>> 16,
+              follower := if isPyth d then 0 else priceWord d Price.mark,
+              high := if isPyth d then 0 else (keptBy d).high, low := if isPyth d then 0 else (keptBy d).low,
+              priorHigh := if isPyth d then 0 else (keptBy d).priorHigh,
+              priorLow := if isPyth d then 0 else (keptBy d).priorLow }) ∨
         (¬ Checked d ∧ Context.readBytes (d.account 0 (R := ByteArray) id).new.data =
           { ctxOf d with
               checkSlot := 0, checkMark := 0, checkGap := gap,
               lookPrice := if isPyth d then 0 else priceWord d Price.spot,
-              lookSlot := if isPyth d then 0 else priceWord d Price.look >>> 16 }))) ∧
+              lookSlot := if isPyth d then 0 else priceWord d Price.look >>> 16,
+              follower := if isPyth d then 0 else priceWord d Price.mark,
+              high := if isPyth d then 0 else (keptBy d).high, low := if isPyth d then 0 else (keptBy d).low,
+              priorHigh := if isPyth d then 0 else (keptBy d).priorHigh,
+              priorLow := if isPyth d then 0 else (keptBy d).priorLow }))) ∧
       (d.account 0 (R := ByteArray) id).OnlyDataChanges ∧ d.OnlyChanges [d.key 0] ∧ d.calls = [] := by
   obtain ⟨count, ran⟩ := ran_timed d _ table check_row ok (by decide) unique
   obtain ⟨_, _, specs, v, new, read, computed⟩ :=
@@ -267,39 +262,27 @@ theorem check_records (d : Attempt PerpUpG0004.Matcher.entry 3 5) (ok : d.ok) :
     exact List.mem_singleton.mpr rfl
   have bytes : (d.account 0 (R := ByteArray) id).new.data = applyWordsBytes (d.c.acctOrEmpty (d.key 0)).data
       (Context.set [.checkSlot new'.slot, .checkMark new'.mark, .checkGap new'.gap, .lookPrice new'.lookPrice,
-        .lookSlot new'.lookSlot]).words :=
+        .lookSlot new'.lookSlot, .follower new'.follower, .high new'.high, .low new'.low, .priorHigh new'.priorHigh,
+        .priorLow new'.priorLow]).words :=
     (congrArg ChainAcct.data data).trans (afterWrites_data _ _)
   have fields := Context.readBytes_set (d.c.acctOrEmpty (d.key 0)).data
     [.checkSlot new'.slot, .checkMark new'.mark, .checkGap new'.gap, .lookPrice new'.lookPrice,
-      .lookSlot new'.lookSlot] (Nat.le_of_eq record.2.symm)
+      .lookSlot new'.lookSlot, .follower new'.follower, .high new'.high, .low new'.low,
+      .priorHigh new'.priorHigh, .priorLow new'.priorLow] (Nat.le_of_eq record.2.symm)
   rw [← bytes] at fields
   simp only [List.foldl_cons, List.foldl_nil, Context.Put.apply] at fields
   unfold checkHandler at read
   dsimp only at read
-  query_ok [Query.arg] at read
+  query_ok [Query.arg, Context.q.lookSlot, Context.q.high, Context.q.low, Context.q.priorHigh, Context.q.priorLow] at read
   obtain ⟨_, portfolio, program, marker, dex, n, named, number, adapter, adapterMarket, price, owner, half, halved, seen⟩ := read
   obtain rfl := Except.ok.inj named
   obtain rfl := Except.ok.inj halved
   have seen : v' = seenBy d := seen.symm
   subst seen
-  obtain ⟨away, far, is⟩ := check_computed _ _ _ _ computed
+  have is := check_computed _ _ _ _ computed
+  have gapIs : new'.gap = gapOf (seenBy d).kind (ctxOf d).halfSpread := by rw [is]; rfl
   refine ⟨⟨portfolio, program, marker, dex, number, adapter, adapterMarket, price, owner⟩,
-    ⟨new'.gap, fun m f => ?_, ?_⟩, only, others, silent⟩
-  · have small := distance_small _ _ _ far m f
-    rw [is]
-    unfold gapOf
-    dsimp only
-    split
-    · split
-      · next le =>
-        have : (PYTH_ADDING_HALF_SPREAD_BPS : UInt64).toNat = 50 := by decide
-        rw [UInt64.toNat_sub_of_le _ _ le]; omega
-      · decide
-    · have low : ((seenBy d).look &&& (0xFFFF : UInt64)).toNat ≤ 65535 := by
-        rw [UInt64.toNat_and]; exact Nat.and_le_right
-      rw [UInt64.toNat_add]
-      have := Nat.mod_le (((seenBy d).look &&& (0xFFFF : UInt64)).toNat + away.toNat) (2 ^ 64)
-      omega
+    ⟨new'.gap, gapIs, gapIs ▸ gap_small _ _, ?_⟩, only, others, silent⟩
   · rw [fields]
     by_cases good : Checked d
     · refine .inl ⟨good, ?_⟩
@@ -314,6 +297,449 @@ theorem check_records (d : Attempt PerpUpG0004.Matcher.entry 3 5) (ok : d.ok) :
       rw [is, ite_eq_right no, ite_eq_right no]
       simp only [pyth]
       try rfl
+
+/-! ### The window -/
+
+theorem keep_high (w : Window) (was slot price : UInt64) : (recorded price).toNat ≤ (keep w was slot price).high.toNat := by
+  unfold keep higher
+  simp only [Math.select64_eq, decide_eq_true_eq]
+  split
+  · split
+    · exact Nat.le_refl _
+    · next h => have := mt UInt64.le_iff_toNat_le.mpr h; omega
+  · exact Nat.le_refl _
+
+theorem keep_low (w : Window) (was slot price : UInt64) (some_ : recorded price ≠ 0) :
+    (keep w was slot price).low ≠ 0 ∧ (keep w was slot price).low.toNat ≤ (recorded price).toNat := by
+  have zero : (0 : UInt64).toNat = 0 := by decide
+  unfold keep lower
+  generalize recorded price = p at some_ ⊢
+  simp only [Math.select64_eq, decide_eq_true_eq, beq_iff_eq]
+  split
+  · by_cases z : w.low = 0
+    · simp [z, some_]
+    by_cases l : w.low ≤ p
+    · simp [z, l, UInt64.le_iff_toNat_le.mp l]
+    · simp [z, some_, l]
+  · exact ⟨some_, Nat.le_refl _⟩
+
+/-- **A look counts in its own bucket and the next one**: after a `keep` of it, the highest that counts is at least its
+price and the lowest at most. -/
+theorem kept_counts (w : Window) (was slot price now : UInt64) (look : slot ≠ 0)
+    (near : now >>> WINDOW_SHIFT = slot >>> WINDOW_SHIFT ∨ now >>> WINDOW_SHIFT = (slot >>> WINDOW_SHIFT) + 1)
+    (some_ : recorded price ≠ 0) :
+    (recorded price).toNat ≤ (counted (keep w was slot price) slot now).1.toNat ∧
+      (counted (keep w was slot price) slot now).2 ≠ 0 ∧
+      (counted (keep w was slot price) slot now).2.toNat ≤ (recorded price).toNat := by
+  have high := keep_high w was slot price
+  obtain ⟨some', low⟩ := keep_low w was slot price some_
+  generalize keep w was slot price = k at high some' low
+  have zero : (0 : UInt64).toNat = 0 := by decide
+  unfold counted
+  by_cases here : slot >>> WINDOW_SHIFT = now >>> WINDOW_SHIFT
+  · have cond : (slot != 0 && slot >>> WINDOW_SHIFT == now >>> WINDOW_SHIFT) = true := by simp [look, here]
+    simp only [Math.select64_eq, cond, ite_true]
+    unfold higher lower
+    simp only [Math.select64_eq, decide_eq_true_eq, beq_iff_eq, UInt64.le_iff_toNat_le]
+    refine ⟨?_, ?_⟩
+    · split <;> omega
+    · rw [ite_eq_right some']
+      split
+      · exact ⟨some', low⟩
+      · next none =>
+        split
+        · exact ⟨some', low⟩
+        · exact ⟨none, by omega⟩
+  · have next : (slot >>> WINDOW_SHIFT) + 1 = now >>> WINDOW_SHIFT := by
+      rcases near with h | h
+      · exact absurd h.symm here
+      · exact h.symm
+    have cond : (slot != 0 && slot >>> WINDOW_SHIFT == now >>> WINDOW_SHIFT) = false := by simp [here]
+    have cond' : (slot != 0 && (slot >>> WINDOW_SHIFT) + 1 == now >>> WINDOW_SHIFT) = true := by simp [look, next]
+    simp only [Math.select64_eq, cond, cond', Bool.false_eq_true, ite_false, ite_true]
+    exact ⟨high, some', low⟩
+
+/-- **A silent window counts for nothing**: in a bucket that is neither that of the last recorded look nor the next one, or
+without a recorded look. -/
+theorem silent_window (w : Window) (was now : UInt64)
+    (far : was = 0 ∨ now >>> WINDOW_SHIFT ≠ was >>> WINDOW_SHIFT ∧ now >>> WINDOW_SHIFT ≠ (was >>> WINDOW_SHIFT) + 1) :
+    counted w was now = (0, 0) := by
+  have one : (was != 0 && was >>> WINDOW_SHIFT == now >>> WINDOW_SHIFT) = false := by
+    rcases far with h | h
+    · simp [h]
+    · simp [Ne.symm h.1]
+  have two : (was != 0 && (was >>> WINDOW_SHIFT) + 1 == now >>> WINDOW_SHIFT) = false := by
+    rcases far with h | h
+    · simp [h]
+    · simp [Ne.symm h.2]
+  unfold counted
+  simp only [Math.select64_eq, one, two, Bool.false_eq_true, ite_false]
+
+/-! ### The window over successive checks -/
+
+/-- A look as a check records it: its slot and its price. -/
+abbrev Look := UInt64 × UInt64
+
+/-- The window and the last look's slot that a new context holds after checks that found these looks, one after the other. -/
+def after (looks : List Look) : Window × UInt64 :=
+  looks.foldl (fun s l => (keep s.1 s.2 l.1 l.2, l.1)) (⟨0, 0, 0, 0⟩, 0)
+
+/-- The bucket of 32 slots that a slot lies in. -/
+def bucketOf (slot : UInt64) : Nat := slot.toNat / 32
+
+/-- The recorded prices of the looks whose bucket is one of `near`. -/
+def priced (looks : List Look) (near : Nat → Bool) : List UInt64 :=
+  (looks.filter fun l => near (bucketOf l.1)).map fun l => recorded l.2
+
+/-- The highest of recorded prices, and the lowest of those that are one; 0 for none. -/
+def highest (prices : List UInt64) : UInt64 := prices.foldl higher 0
+def lowest (prices : List UInt64) : UInt64 := prices.foldl lower 0
+
+theorem higher_val (a b : UInt64) : (higher a b).toNat = max a.toNat b.toNat := by
+  unfold higher
+  simp only [Math.select64_eq, decide_eq_true_eq, UInt64.le_iff_toNat_le]
+  split <;> omega
+
+theorem lower_val (a b : UInt64) :
+    (lower a b).toNat = if a.toNat = 0 then b.toNat else if b.toNat = 0 then a.toNat else min a.toNat b.toNat := by
+  have zero (x : UInt64) : x = 0 ↔ x.toNat = 0 := ⟨fun h => by rw [h]; rfl, fun h => UInt64.toNat_inj.mp (by rw [h]; rfl)⟩
+  unfold lower
+  simp only [Math.select64_eq, decide_eq_true_eq, beq_iff_eq, UInt64.le_iff_toNat_le, zero]
+  split
+  · rfl
+  split
+  · rfl
+  split <;> omega
+
+theorem higher_swap (a b c : UInt64) : higher (higher a b) c = higher (higher a c) b :=
+  UInt64.toNat_inj.mp (by simp only [higher_val]; omega)
+
+theorem higher_assoc (a b c : UInt64) : higher (higher a b) c = higher a (higher b c) :=
+  UInt64.toNat_inj.mp (by simp only [higher_val]; omega)
+
+theorem lower_swap (a b c : UInt64) : lower (lower a b) c = lower (lower a c) b := by
+  refine UInt64.toNat_inj.mp ?_
+  simp only [lower_val]
+  repeat' split
+  all_goals omega
+
+theorem lower_assoc (a b c : UInt64) : lower (lower a b) c = lower a (lower b c) := by
+  refine UInt64.toNat_inj.mp ?_
+  simp only [lower_val]
+  repeat' split
+  all_goals omega
+
+/-- **`highest` is the highest**: no price is above it, and it is one of them or none. -/
+theorem highest_spec (prices : List UInt64) :
+    (∀ x ∈ prices, x.toNat ≤ (highest prices).toNat) ∧ (highest prices = 0 ∨ highest prices ∈ prices) := by
+  have go (l : List UInt64) : ∀ a : UInt64, a.toNat ≤ (l.foldl higher a).toNat ∧
+      (∀ x ∈ l, x.toNat ≤ (l.foldl higher a).toNat) ∧ (l.foldl higher a = a ∨ l.foldl higher a ∈ l) := by
+    induction l with
+    | nil => intro a; exact ⟨Nat.le_refl _, fun _ h => (nomatch h), .inl rfl⟩
+    | cons y l ih =>
+      intro a
+      obtain ⟨low, all, from_⟩ := ih (higher a y)
+      have both := higher_val a y
+      simp only [List.foldl_cons]
+      refine ⟨by omega, fun x m => ?_, ?_⟩
+      · rcases List.mem_cons.mp m with rfl | m
+        · omega
+        · exact all x m
+      · rcases from_ with h | h
+        · by_cases c : a ≤ y
+          · have : higher a y = y := by
+              unfold higher; rw [Math.select64_eq]; simp only [decide_eq_true_eq]; rw [ite_eq_left c]
+            exact .inr (by rw [h, this]; exact List.mem_cons_self ..)
+          · have : higher a y = a := by
+              unfold higher; rw [Math.select64_eq]; simp only [decide_eq_true_eq]; rw [ite_eq_right c]
+            exact .inl (by rw [h, this])
+        · exact .inr (List.mem_cons_of_mem _ h)
+  exact ⟨(go prices 0).2.1, (go prices 0).2.2⟩
+
+/-- **`lowest` is the lowest**: with a price among them it is one and no price lies under it, and it is one of them or
+none. -/
+theorem lowest_spec (prices : List UInt64) :
+    (∀ x ∈ prices, x ≠ 0 → lowest prices ≠ 0 ∧ (lowest prices).toNat ≤ x.toNat) ∧
+      (lowest prices = 0 ∨ lowest prices ∈ prices) := by
+  have zero (x : UInt64) : x = 0 ↔ x.toNat = 0 := ⟨fun h => by rw [h]; rfl, fun h => UInt64.toNat_inj.mp (by rw [h]; rfl)⟩
+  have keeps (l : List UInt64) : ∀ a : UInt64, a ≠ 0 → l.foldl lower a ≠ 0 ∧ (l.foldl lower a).toNat ≤ a.toNat := by
+    induction l with
+    | nil => intro a h; exact ⟨h, Nat.le_refl _⟩
+    | cons y l ih =>
+      intro a h
+      have a0 := mt (zero a).mpr h
+      have step : lower a y ≠ 0 ∧ (lower a y).toNat ≤ a.toNat := by
+        rw [ne_eq, zero, lower_val]
+        repeat' split
+        all_goals omega
+      obtain ⟨n, le⟩ := ih _ step.1
+      exact ⟨n, Nat.le_trans le step.2⟩
+  have go (l : List UInt64) : ∀ a : UInt64,
+      (∀ x ∈ l, x ≠ 0 → l.foldl lower a ≠ 0 ∧ (l.foldl lower a).toNat ≤ x.toNat) ∧
+      (l.foldl lower a = a ∨ l.foldl lower a ∈ l) := by
+    induction l with
+    | nil => intro a; exact ⟨fun _ h => (nomatch h), .inl rfl⟩
+    | cons y l ih =>
+      intro a
+      obtain ⟨all, from_⟩ := ih (lower a y)
+      simp only [List.foldl_cons]
+      refine ⟨fun x m n => ?_, ?_⟩
+      · rcases List.mem_cons.mp m with rfl | m
+        · have x0 := mt (zero x).mpr n
+          have step : lower a x ≠ 0 ∧ (lower a x).toNat ≤ x.toNat := by
+            rw [ne_eq, zero, lower_val]
+            repeat' split
+            all_goals omega
+          obtain ⟨n', le⟩ := keeps l _ step.1
+          exact ⟨n', Nat.le_trans le step.2⟩
+        · exact all x m n
+      · rcases from_ with h | h
+        · have either : lower a y = a ∨ lower a y = y := by
+            unfold lower
+            simp only [Math.select64_eq]
+            repeat' split
+            all_goals first | exact .inl rfl | exact .inr rfl
+          rcases either with e | e
+          · exact .inl (by rw [h, e])
+          · exact .inr (by rw [h, e]; exact List.mem_cons_self ..)
+        · exact .inr (List.mem_cons_of_mem _ h)
+  exact ⟨(go prices 0).1, (go prices 0).2⟩
+
+theorem priced_snoc (looks : List Look) (l : Look) (near : Nat → Bool) :
+    priced (looks ++ [l]) near = priced looks near ++ if near (bucketOf l.1) then [recorded l.2] else [] := by
+  unfold priced
+  rw [List.filter_append, List.map_append]
+  by_cases h : near (bucketOf l.1) <;> simp [h]
+
+theorem priced_congr (looks : List Look) (near other : Nat → Bool)
+    (same : ∀ l ∈ looks, near (bucketOf l.1) = other (bucketOf l.1)) : priced looks near = priced looks other := by
+  unfold priced
+  rw [List.filter_congr same]
+
+theorem priced_none (looks : List Look) (near : Nat → Bool) (none_ : ∀ l ∈ looks, near (bucketOf l.1) = false) :
+    priced looks near = [] := by
+  unfold priced
+  rw [List.filter_eq_nil_iff.mpr fun l m => by simp [none_ l m]]
+  rfl
+
+/-- The extremes over two sets of buckets that share none are those of the two taken together. -/
+theorem extreme_union (op : UInt64 → UInt64 → UInt64) (swap : ∀ a b c, op (op a b) c = op (op a c) b)
+    (assoc : ∀ a b c, op (op a b) c = op a (op b c)) (zero : op 0 0 = 0) (looks : List Look) (one two : Nat → Bool)
+    (apart : ∀ b, one b = true → two b = false) :
+    (priced looks fun b => one b || two b).foldl op 0 =
+      op ((priced looks one).foldl op 0) ((priced looks two).foldl op 0) := by
+  have go (ls : List Look) : ∀ a b : UInt64, (priced ls fun b => one b || two b).foldl op (op a b) =
+      op ((priced ls one).foldl op a) ((priced ls two).foldl op b) := by
+    induction ls with
+    | nil => intro a b; rfl
+    | cons l ls ih =>
+      intro a b
+      unfold priced at ih ⊢
+      by_cases first : one (bucketOf l.1) = true
+      · have second := apart _ first
+        simp only [List.filter_cons, first, second, Bool.or_false, ite_true, Bool.false_eq_true, ite_false,
+          List.map_cons, List.foldl_cons]
+        rw [swap]
+        exact ih (op a (recorded l.2)) b
+      · rw [Bool.not_eq_true] at first
+        by_cases second : two (bucketOf l.1) = true
+        · simp only [List.filter_cons, first, second, Bool.or_true, ite_true, Bool.false_eq_true, ite_false,
+            List.map_cons, List.foldl_cons]
+          rw [assoc]
+          exact ih a (op b (recorded l.2))
+        · rw [Bool.not_eq_true] at second
+          simp only [List.filter_cons, first, second, Bool.or_false, Bool.false_eq_true, ite_false]
+          exact ih a b
+  have := go looks 0 0
+  rwa [zero] at this
+
+theorem bucket_val (slot : UInt64) : (slot >>> WINDOW_SHIFT).toNat = bucketOf slot := by
+  have five : (WINDOW_SHIFT : UInt64).toNat % 64 = 5 := by decide
+  rw [UInt64.toNat_shiftRight, five, Nat.shiftRight_eq_div_pow]
+  rfl
+
+theorem bucket_same (a b : UInt64) : (a >>> WINDOW_SHIFT == b >>> WINDOW_SHIFT) = decide (bucketOf a = bucketOf b) := by
+  rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq, ← UInt64.toNat_inj, bucket_val, bucket_val]
+
+theorem bucket_next (a b : UInt64) :
+    ((a >>> WINDOW_SHIFT) + 1 == b >>> WINDOW_SHIFT) = decide (bucketOf a + 1 = bucketOf b) := by
+  have most : bucketOf a < 2 ^ 59 := by
+    have := a.toNat_lt
+    unfold bucketOf
+    omega
+  have one : (1 : UInt64).toNat = 1 := by decide
+  have sum : ((a >>> WINDOW_SHIFT) + 1).toNat = bucketOf a + 1 := by
+    rw [UInt64.toNat_add, bucket_val, one, Nat.mod_eq_of_lt (by omega)]
+  rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq, ← UInt64.toNat_inj, sum, bucket_val]
+
+/-- What a window holds after the looks `seen`, the last of them of the slot `s.2`. -/
+structure Holding (seen : List Look) (s : Window × UInt64) : Prop where
+  earlier : ∀ l ∈ seen, l.1.toNat ≤ s.2.toNat
+  fresh : s.2 = 0 → seen = []
+  last : s.2 = 0 ∨ ∃ l ∈ seen, l.1 = s.2
+  high : s.1.high = highest (priced seen fun b => decide (b = bucketOf s.2))
+  low : s.1.low = lowest (priced seen fun b => decide (b = bucketOf s.2))
+  priorHigh : s.1.priorHigh = highest (priced seen fun b => decide (b + 1 = bucketOf s.2))
+  priorLow : s.1.priorLow = lowest (priced seen fun b => decide (b + 1 = bucketOf s.2))
+
+theorem holding_step (seen : List Look) (s : Window × UInt64) (h : Holding seen s) (l : Look) (named : l.1 ≠ 0)
+    (later : s.2.toNat ≤ l.1.toNat) : Holding (seen ++ [l]) (keep s.1 s.2 l.1 l.2, l.1) := by
+  have zeroHigh (p : UInt64) : higher 0 p = p :=
+    UInt64.toNat_inj.mp (by rw [higher_val]; exact Nat.zero_max _)
+  have zeroLow (p : UInt64) : lower 0 p = p := by
+    refine UInt64.toNat_inj.mp ?_
+    rw [lower_val]
+    exact ite_eq_left rfl
+  have order : bucketOf s.2 ≤ bucketOf l.1 := Nat.div_le_div_right later
+  have under : ∀ x ∈ seen, bucketOf x.1 ≤ bucketOf s.2 := fun x m => Nat.div_le_div_right (h.earlier x m)
+  have earlier : ∀ x ∈ seen ++ [l], x.1.toNat ≤ l.1.toNat := fun x m => by
+    rcases List.mem_append.mp m with m | m
+    · exact Nat.le_trans (h.earlier x m) later
+    · rw [List.mem_singleton.mp m]; exact Nat.le_refl _
+  have fresh : l.1 = 0 → seen ++ [l] = [] := fun z => absurd z named
+  have last : l.1 = 0 ∨ ∃ x ∈ seen ++ [l], x.1 = l.1 :=
+    .inr ⟨l, List.mem_append_right _ (List.mem_singleton.mpr rfl), rfl⟩
+  have self : decide (bucketOf l.1 = bucketOf l.1) = true := decide_eq_true rfl
+  have never : decide (bucketOf l.1 + 1 = bucketOf l.1) = false := decide_eq_false (by omega)
+  have keeps : keep s.1 s.2 l.1 l.2 =
+      if s.2 ≠ 0 ∧ bucketOf s.2 = bucketOf l.1 then
+        ⟨higher s.1.high (recorded l.2), lower s.1.low (recorded l.2), s.1.priorHigh, s.1.priorLow⟩
+      else if s.2 ≠ 0 ∧ bucketOf s.2 + 1 = bucketOf l.1 then ⟨recorded l.2, recorded l.2, s.1.high, s.1.low⟩
+      else ⟨recorded l.2, recorded l.2, 0, 0⟩ := by
+    unfold keep
+    simp only [Math.select64_eq, bucket_same, bucket_next, Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq]
+    by_cases same : s.2 ≠ 0 ∧ bucketOf s.2 = bucketOf l.1
+    · simp only [ite_eq_left same]
+    · simp only [ite_eq_right same]
+      by_cases next : s.2 ≠ 0 ∧ bucketOf s.2 + 1 = bucketOf l.1
+      · simp only [ite_eq_left next]
+      · simp only [ite_eq_right next]
+  rw [keeps]
+  by_cases same : s.2 ≠ 0 ∧ bucketOf s.2 = bucketOf l.1
+  · rw [ite_eq_left same]
+    obtain ⟨_, eq⟩ := same
+    have here : priced (seen ++ [l]) (fun b => decide (b = bucketOf l.1))
+        = priced seen (fun b => decide (b = bucketOf s.2)) ++ [recorded l.2] := by
+      rw [priced_snoc, ite_eq_left self, eq]
+    have before : priced (seen ++ [l]) (fun b => decide (b + 1 = bucketOf l.1))
+        = priced seen (fun b => decide (b + 1 = bucketOf s.2)) := by
+      rw [priced_snoc, ite_eq_right (by rw [never]; decide), List.append_nil, eq]
+    refine ⟨earlier, fresh, last, ?_, ?_, ?_, ?_⟩ <;> dsimp only
+    · rw [here, h.high]; unfold highest; rw [List.foldl_append]; rfl
+    · rw [here, h.low]; unfold lowest; rw [List.foldl_append]; rfl
+    · rw [before, h.priorHigh]
+    · rw [before, h.priorLow]
+  rw [ite_eq_right same]
+  -- no earlier look is of the bucket of this one
+  have new : bucketOf s.2 ≠ bucketOf l.1 → ∀ x ∈ seen, decide (bucketOf x.1 = bucketOf l.1) = false :=
+    fun other x m => decide_eq_false (by have := under x m; omega)
+  have alone : (s.2 ≠ 0 → bucketOf s.2 ≠ bucketOf l.1) →
+      priced (seen ++ [l]) (fun b => decide (b = bucketOf l.1)) = [recorded l.2] := fun other => by
+    have none_ : priced seen (fun b => decide (b = bucketOf l.1)) = [] := by
+      by_cases z : s.2 = 0
+      · rw [h.fresh z]; rfl
+      · exact priced_none _ _ (new (other z))
+    rw [priced_snoc, ite_eq_left self, none_]
+    rfl
+  have old : priced (seen ++ [l]) (fun b => decide (b + 1 = bucketOf l.1))
+      = priced seen (fun b => decide (b + 1 = bucketOf l.1)) := by
+    rw [priced_snoc, ite_eq_right (by rw [never]; decide), List.append_nil]
+  by_cases next : s.2 ≠ 0 ∧ bucketOf s.2 + 1 = bucketOf l.1
+  · rw [ite_eq_left next]
+    have one := alone fun _ => by omega
+    have two : priced seen (fun b => decide (b + 1 = bucketOf l.1)) = priced seen (fun b => decide (b = bucketOf s.2)) :=
+      priced_congr _ _ _ fun x _ => by
+        rw [Bool.eq_iff_iff, decide_eq_true_eq, decide_eq_true_eq]; omega
+    refine ⟨earlier, fresh, last, ?_, ?_, ?_, ?_⟩ <;> dsimp only
+    · rw [one]; exact (zeroHigh _).symm
+    · rw [one]; exact (zeroLow _).symm
+    · rw [old, two, h.high]
+    · rw [old, two, h.low]
+  · rw [ite_eq_right next]
+    have one := alone fun z e => same ⟨z, e⟩
+    have two : priced seen (fun b => decide (b + 1 = bucketOf l.1)) = [] := by
+      by_cases z : s.2 = 0
+      · rw [h.fresh z]; rfl
+      refine priced_none _ _ fun x m => decide_eq_false ?_
+      have := under x m
+      have : bucketOf s.2 ≠ bucketOf l.1 := fun e => same ⟨z, e⟩
+      have : bucketOf s.2 + 1 ≠ bucketOf l.1 := fun e => next ⟨z, e⟩
+      omega
+    refine ⟨earlier, fresh, last, ?_, ?_, ?_, ?_⟩ <;> dsimp only
+    · rw [one]; exact (zeroHigh _).symm
+    · rw [one]; exact (zeroLow _).symm
+    · rw [old, two]; rfl
+    · rw [old, two]; rfl
+
+/-- **After any successive checks** the window holds the highest and lowest recorded price of the looks of the last one's
+bucket and of the bucket before it. The looks have a slot and come in its order. -/
+theorem holding_after (looks : List Look) (named : ∀ l ∈ looks, l.1 ≠ 0)
+    (order : looks.Pairwise fun a b => a.1.toNat ≤ b.1.toNat) : Holding looks (after looks) := by
+  have go (rest : List Look) : ∀ (seen : List Look) (s : Window × UInt64), Holding seen s → (∀ l ∈ rest, l.1 ≠ 0) →
+      (rest.Pairwise fun a b => a.1.toNat ≤ b.1.toNat) → (∀ l ∈ rest, s.2.toNat ≤ l.1.toNat) →
+      Holding (seen ++ rest) (rest.foldl (fun s l => (keep s.1 s.2 l.1 l.2, l.1)) s) := by
+    induction rest with
+    | nil => intro seen s h _ _ _; rw [List.append_nil]; exact h
+    | cons l rest ih =>
+      intro seen s h named order later
+      have step := holding_step seen s h l (named l (List.mem_cons_self ..)) (later l (List.mem_cons_self ..))
+      obtain ⟨first, order⟩ := List.pairwise_cons.mp order
+      have := ih (seen ++ [l]) _ step (fun x m => named x (List.mem_cons_of_mem _ m)) order first
+      rwa [List.append_assoc] at this
+  have start : Holding [] (⟨0, 0, 0, 0⟩, 0) :=
+    ⟨fun _ m => (nomatch m), fun _ => rfl, .inl rfl, rfl, rfl, rfl, rfl⟩
+  exact go looks [] _ start named order fun _ _ => Nat.zero_le _
+
+/-- **What counts after any successive checks** are exactly the highest and lowest recorded price of the looks of the
+present bucket and of the one before it: every older one is gone. -/
+theorem counted_after (looks : List Look) (named : ∀ l ∈ looks, l.1 ≠ 0)
+    (order : looks.Pairwise fun a b => a.1.toNat ≤ b.1.toNat) (now : UInt64)
+    (past : ∀ l ∈ looks, l.1.toNat ≤ now.toNat) :
+    counted (after looks).1 (after looks).2 now =
+      (highest (priced looks fun b => decide (b = bucketOf now) || decide (b + 1 = bucketOf now)),
+        lowest (priced looks fun b => decide (b = bucketOf now) || decide (b + 1 = bucketOf now))) := by
+  have h := holding_after looks named order
+  generalize after looks = s at h ⊢
+  unfold counted
+  simp only [Math.select64_eq, bucket_same, bucket_next, Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq]
+  by_cases z : s.2 = 0
+  · have empty := h.fresh z
+    have w1 : s.1.high = 0 := by rw [h.high, empty]; rfl
+    have w2 : s.1.low = 0 := by rw [h.low, empty]; rfl
+    rw [empty]
+    simp only [z, ne_eq, not_true_eq_false, false_and, ite_false]
+    rfl
+  have under : ∀ x ∈ looks, bucketOf x.1 ≤ bucketOf s.2 := fun x m => Nat.div_le_div_right (h.earlier x m)
+  have at_ : bucketOf s.2 ≤ bucketOf now := by
+    obtain ⟨x, m, e⟩ := h.last.resolve_left z
+    exact e ▸ Nat.div_le_div_right (past x m)
+  by_cases here : bucketOf s.2 = bucketOf now
+  · simp only [ne_eq, z, not_false_eq_true, true_and, ← here]
+    have apart : ∀ b, decide (b = bucketOf s.2) = true → decide (b + 1 = bucketOf s.2) = false := fun b e => by
+      rw [decide_eq_true_eq] at e
+      exact decide_eq_false (by omega)
+    have zeros : higher 0 0 = 0 ∧ lower 0 0 = 0 := by decide
+    refine Prod.ext ?_ ?_ <;> dsimp only
+    · rw [h.high, h.priorHigh]
+      exact (extreme_union higher higher_swap higher_assoc zeros.1 looks _ _ apart).symm
+    · rw [h.low, h.priorLow]
+      exact (extreme_union lower lower_swap lower_assoc zeros.2 looks _ _ apart).symm
+  by_cases next : bucketOf s.2 + 1 = bucketOf now
+  · simp only [ne_eq, z, not_false_eq_true, true_and, ite_eq_right here, ite_eq_left next]
+    have one : priced looks (fun b => decide (b = bucketOf now) || decide (b + 1 = bucketOf now))
+        = priced looks (fun b => decide (b = bucketOf s.2)) := priced_congr _ _ _ fun x m => by
+      have := under x m
+      rw [Bool.eq_iff_iff, Bool.or_eq_true, decide_eq_true_eq, decide_eq_true_eq, decide_eq_true_eq]
+      omega
+    rw [one, h.high, h.low]
+  · simp only [ne_eq, z, not_false_eq_true, true_and, ite_eq_right here, ite_eq_right next]
+    have gone : priced looks (fun b => decide (b = bucketOf now) || decide (b + 1 = bucketOf now)) = [] :=
+      priced_none _ _ fun x m => by
+        have := under x m
+        rw [Bool.or_eq_false_iff, decide_eq_false_iff_not, decide_eq_false_iff_not]
+        omega
+    rw [gone]
+    rfl
 
 /-! ### Over a history -/
 
@@ -405,7 +831,7 @@ theorem step_holds {dep : Deployment} (is : dep.entrypoint = PerpUpG0004.Matcher
   · have call := Attempt.ofStepAt step ⟨some_, op⟩ (Nat.le_of_eq count.symm)
     rw [is] at call
     obtain ⟨d, at_, -, -, -, -, ok, to, -⟩ := call
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, none, _, _, _, only, others⟩ := init_accepted d ok
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, none, _, _, _, _, _, _, _, _, only, others⟩ := init_accepted d ok
     by_cases here : k = d.key 0
     · have now := changed_committed d ok only
       rw [to, at_, ← here] at now
@@ -435,7 +861,7 @@ theorem step_holds {dep : Deployment} (is : dep.entrypoint = PerpUpG0004.Matcher
   · have call := Attempt.ofStepAt step ⟨some_, op⟩ (Nat.le_of_eq count.symm)
     rw [is] at call
     obtain ⟨d, at_, ours, -, -, -, ok, to, -⟩ := call
-    obtain ⟨bound, ⟨gap, _, wrote⟩, only, others, _⟩ := check_records d ok
+    obtain ⟨bound, ⟨gap, _, _, wrote⟩, only, others, _⟩ := check_records d ok
     by_cases here : k = d.key 0
     · have now := changed_committed d ok only
       rw [to, at_, ← here] at now

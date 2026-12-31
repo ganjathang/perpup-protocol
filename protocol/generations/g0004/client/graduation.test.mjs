@@ -21,8 +21,10 @@ const POOL = 'ComputeBudget111111111111111111111111111111';
 // A pool whose capacity is 750,001 at this mark, with room for twice that.
 const POOL_NOW = {money: 500_000_000n, depth: 450_000_750n, halfSpread: 20n, skew: 3n, slope: 800n, maxOi: 1_500_002n, baseCapacity: 750_001n};
 const MARKET = {mark: 40_000_000n, bandBps: 1_667n};
+/** The record of a check of a source without looks. */
+const NO_LOOK = {gapBps: 0n, follower: 0n, lookPrice: 0n, lookSlot: 0n, high: 0n, low: 0n};
 /** `openingRoom` in a market with `open` contracts on its larger side, whose price is `age` slots old and may be 50. */
-const roomFor = (pool, {mark, bandBps, open, ceiling, state = 'active', age = 0n, ...ask}) => openingRoom(pool, {look: null, ...ask, slot: 1_000n + age,
+const roomFor = (pool, {mark, bandBps, open, ceiling, state = 'active', age = 0n, ...ask}) => openingRoom(pool, {record: NO_LOOK, ...ask, slot: 1_000n + age,
   market: {state, markPrice: mark, imBps: bandBps + 1_667n, mmBps: 1_667n, maxOi: ceiling, oiLong: open, oiShort: 0n,
     lastOracleSlot: 1_000n, maxStaleness: 50n}});
 

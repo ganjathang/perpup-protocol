@@ -590,6 +590,29 @@ impl World {
         self.svm.set_account(self.context, account).unwrap();
     }
 
+    /// Stands in for the highest and lowest look that the window holds of the bucket of the last recorded look.
+    pub fn window(&mut self, high: u64, low: u64) {
+        let mut account = self.svm.get_account(&self.context).unwrap();
+        account.data[112..120].copy_from_slice(&high.to_le_bytes());
+        account.data[120..128].copy_from_slice(&low.to_le_bytes());
+        self.svm.set_account(self.context, account).unwrap();
+    }
+
+    /// Stands in for the follower `M` that a `CheckMark` records.
+    pub fn follow(&mut self, price: u64) {
+        let mut account = self.svm.get_account(&self.context).unwrap();
+        account.data[104..112].copy_from_slice(&price.to_le_bytes());
+        self.svm.set_account(self.context, account).unwrap();
+    }
+
+    /// The price of this fill, or the error. Nothing is kept of it.
+    pub fn quoted(&mut self, taker: &Owner, ask: Ask) -> Result<u64, String> {
+        let before = self.svm.clone();
+        let got = self.fill(taker, ask).map(|quote| quote.price);
+        self.svm = before;
+        got
+    }
+
     /// A market in which the pool is short 100 of a taker, with more than 150 slots behind it.
     pub fn with_a_position() -> (Self, Owner) {
         let mut w = Self::new(1_500 * ONE, WORKING);

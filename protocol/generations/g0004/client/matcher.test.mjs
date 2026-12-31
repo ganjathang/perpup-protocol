@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {openingRoom} from './graduation.mjs';
-import {ERROR, additionGap, afterPriceSteps, readPriceLook, MAX_PRICE, POS_SCALE, SIDE, capacity, initData, largestFill, poolCanFund, quote, requestBytes, settingsFit,
+import {ERROR, additionRecord, countedWindow, windowAfter, afterPriceSteps, readPriceLook, MAX_PRICE, POS_SCALE, SIDE, capacity, initData, largestFill, poolCanFund, quote, requestBytes, settingsFit,
   workingSettings} from './matcher.mjs';
 import {CURRENT} from './lines.mjs';
 import {OP} from './matcher.mjs';
@@ -112,10 +112,75 @@ test('a new pool fills a reduction at 30 basis points in every market, an additi
   // one contract of a capacity of 100: the line adds 0.015 basis points to the half-spread of an addition, rounded up to a tick
   const reduce = {makerSide: SIDE.short, makerContracts: contracts(90), takerBuys: 0n, qty: contracts(1)};
   const add = {makerSide: SIDE.flat, qty: contracts(1)};
-  // what `additionGap` adds: nothing for a calm pool source, 20 for Pyth
+  // what a `checkMark` records to add: nothing for a calm pool source, 20 for Pyth
   for (const gapBps of [0n, 20n]) assert.equal(bps({...reduce, gapBps}), 3_000n);
   assert.equal(bps(add), 3_002n);
   assert.equal(bps({...add, gapBps: 20n}), 5_002n);
+});
+
+test('a fill that adds is priced at the worst of three recorded prices', () => {
+  const slot = 1_000n;
+  const distance = over => {
+    const answer = quote(pool, ask({slot, lookSlot: slot, lookPrice: mark, follower: mark, ...over}));
+    return answer.price > mark ? answer.price - mark : mark - answer.price;
+  };
+  for (const [takerBuys, makerSide, worse] of [[1n, SIDE.short, 20_000n], [0n, SIDE.long, -20_000n]]) {
+    const side = {takerBuys, makerSide};
+    const plain = distance(side);
+    // the follower or the look 200 basis points further against the taker: so much more, and the same from either
+    assert.equal(distance({...side, follower: mark + worse}), plain + 20_000n);
+    assert.equal(distance({...side, lookPrice: mark + worse}), plain + 20_000n);
+    assert.equal(distance({...side, follower: mark + worse, lookPrice: mark + worse / 2n}), plain + 20_000n);
+    // on the taker's side of the mark they count for nothing, and so do no price and a look of an earlier slot
+    assert.equal(distance({...side, follower: mark - worse, lookPrice: mark - worse}), plain);
+    assert.equal(distance({...side, follower: 0n, lookPrice: MAX_PRICE + 1n}), plain);
+    assert.equal(distance({...side, lookPrice: mark + worse, lookSlot: slot - 1n}), plain);
+  }
+});
+
+test('the looks of the window widen an addition up to the band and refuse nothing', () => {
+  const distance = over => {
+    const answer = quote(pool, ask(over));
+    return answer.price > mark ? answer.price - mark : mark - answer.price;
+  };
+  for (const [takerBuys, makerSide, word, worse] of [[1n, SIDE.short, 'high', 20_000n], [0n, SIDE.long, 'low', -20_000n]]) {
+    const side = {takerBuys, makerSide};
+    const plain = distance(side);
+    assert.equal(distance({...side, [word]: mark + worse}), plain + 20_000n);
+    assert.equal(distance({...side, [word]: mark - worse}), plain);
+    // beyond the band: at the band, not refused
+    const far = distance({...side, [word]: word === 'high' ? 2n * mark : mark / 2n});
+    assert.equal(far, mark * ask(side).bandBps / 10_000n);
+  }
+});
+
+test('the window holds the looks of two buckets of 32 slots', () => {
+  const none = {high: 0n, low: 0n, priorHigh: 0n, priorLow: 0n, lookSlot: 0n};
+  const record = (lookPrice, lookSlot) => ({lookPrice, lookSlot});
+  assert.deepEqual(windowAfter(none, record(10n, 640n)), {high: 10n, low: 10n});
+  const held = {...none, high: 12n, low: 9n, priorHigh: 20n, priorLow: 5n, lookSlot: 640n};
+  assert.deepEqual(windowAfter(held, record(15n, 671n)), {high: 20n, low: 5n});
+  assert.deepEqual(windowAfter(held, record(11n, 672n)), {high: 12n, low: 9n});
+  assert.deepEqual(windowAfter(held, record(11n, 704n)), {high: 11n, low: 11n});
+  assert.deepEqual(windowAfter(held, record(0n, 0n)), {high: 0n, low: 0n});
+  assert.deepEqual([640n, 671n, 672n, 703n, 704n].map(slot => countedWindow(held, 640n, slot)),
+    [{high: 20n, low: 5n}, {high: 20n, low: 5n}, {high: 12n, low: 9n}, {high: 12n, low: 9n}, {high: 0n, low: 0n}]);
+  assert.deepEqual(countedWindow(held, 0n, 0n), {high: 0n, low: 0n});
+});
+
+test('the opening room takes the whole record, whose look refuses an addition that the window alone would only widen', () => {
+  const market = {state: 'active', markPrice: mark, imBps: 3_334n, mmBps: 1_667n, maxOi: contracts(200), oiLong: 0n, oiShort: 0n,
+    lastOracleSlot: 700n, maxStaleness: 50n};
+  const record = {gapBps: 0n, follower: mark, lookPrice: 1_200_000n, lookSlot: 700n, high: 1_200_000n, low: 1_200_000n};
+  const taker = {takerBuys: true, market, slot: 700n, makerSide: SIDE.flat, held: 0n};
+  assert.deepEqual(openingRoom(pool, {...taker, record}).fills, []);
+  // the same price as a look of an earlier slot: at the band, not refused
+  assert.equal(openingRoom(pool, {...taker, record: {...record, lookSlot: 699n}}).fills.length, 1);
+  assert.throws(() => openingRoom(pool, taker), /record/);
+  for (const word of Object.keys(record)) {
+    const {[word]: _, ...partial} = record;
+    assert.throws(() => openingRoom(pool, {...taker, record: partial}), /record/, word);
+  }
 });
 
 test('with capacity 0 the steep line starts at the first contract', () => {
@@ -255,11 +320,12 @@ test('instruction data has the program lengths', () => {
 
 test('an adding fill pays the gap of the last look and of the mark to the follower, a Pyth price what the half-spread lacks to 50', () => {
   const data = Buffer.alloc(304);
-  const at = ({published = 50_000_000n, conf = 0n, kind = 0, run = 90, follower = 50_000_000n, publishTime = 1_000n, lookSlot = 700n, gap = 0n, settled = 1n}) => {
+  const at = ({published = 50_000_000n, conf = 0n, kind = 0, run = 90, follower = 50_000_000n, publishTime = 1_000n, lookSlot = 700n, gap = 0n, lookPrice = 50_000_000n, settled = 1n}) => {
     data[8] = kind;
     data.writeUInt32LE(run, 12);
     data.writeBigUInt64LE(follower, 16);
     data.writeBigInt64LE(publishTime, 93);
+    data.writeBigUInt64LE(lookPrice, 216);
     data.writeBigUInt64LE(lookSlot << 16n | gap, 224);
     data.writeBigUInt64LE(settled, 296);
     data.writeBigUInt64LE(published, 73);
@@ -273,63 +339,65 @@ test('an adding fill pays the gap of the last look and of the mark to the follow
     activeLegs: 1n, oiLong: 1n, oiShort: 1n, rawBasisLong: 1n, rawBasisShort: 1n, ...change});
   const adapter = (change = {}) => ({basePrice: mark, baseTime: 1_000n, baseSeen: 1_000n, baseLive: 1n, baseConf: 0n,
     maxFeedAge: 60n, maxConfBps: 500n, ...change});
-  const gap = (price, {of = market(), held = adapter(), at: when = clock, halfSpread} = {}) =>
-    additionGap({price, adapter: held, market: of}, when, halfSpread);
-  assert.equal(gap(at({})), 0n);
-  // A look 300 basis points from the follower, and a follower one unit from the mark: rounded up by one.
-  assert.equal(gap(at({gap: 300n})), 300n);
-  assert.equal(gap(at({gap: 300n, follower: mark + 1n})), 301n);
-  assert.equal(gap(at({follower: mark - 500_000n})), 101n);
+  const context = {high: 0n, low: 0n, priorHigh: 0n, priorLow: 0n, lookSlot: 0n};
+  const record = (price, {of = market(), held = adapter(), at: when = clock, halfSpread} = {}) =>
+    additionRecord({price, adapter: held, market: of, context}, when, halfSpread);
+  // A pool source: the follower and the last look, as they stand.
+  assert.deepEqual(record(at({follower: mark - 500_000n, lookPrice: mark + 7n})),
+    {gapBps: 0n, follower: mark - 500_000n, lookPrice: mark + 7n, lookSlot: 700n, high: mark + 7n, low: mark + 7n});
   const pyth = at({kind: 2, lookSlot: 0n, follower: 0n});
-  assert.deepEqual([undefined, 50n, 60n].map(halfSpread => gap(pyth, {halfSpread})), [20n, 0n, 0n]);
-  // Where the check records nothing, there is no figure.
-  assert.equal(gap(at({lookSlot: 699n})), null);
-  assert.equal(gap(at({settled: 0n, run: 7})), null);
-  assert.equal(gap(at({settled: 0n, run: 8})), 0n);
-  assert.equal(gap(at({kind: 2, settled: 0n})), null);
-  assert.equal(gap(at({}), {of: market({lastOracleSlot: 699n})}), null);
-  assert.equal(gap(pyth, {of: market({markPrice: 100_750_000n}), held: adapter({basePrice: 110_000_000n})}), null);
+  assert.deepEqual([undefined, 50n, 60n].map(halfSpread => record(pyth, {halfSpread}).gapBps), [20n, 0n, 0n]);
+  assert.deepEqual(record(pyth), {gapBps: 20n, follower: 0n, lookPrice: 0n, lookSlot: 0n, high: 0n, low: 0n});
+  // Where the check accepts no mark, there is no record to quote on.
+  assert.equal(record(at({lookSlot: 699n})), null);
+  assert.equal(record(at({settled: 0n, run: 7})), null);
+  assert.notEqual(record(at({settled: 0n, run: 8})), null);
+  assert.equal(record(at({kind: 2, settled: 0n})), null);
+  assert.equal(record(at({}), {of: market({lastOracleSlot: 699n})}), null);
+  assert.equal(record(pyth, {of: market({markPrice: 100_750_000n}), held: adapter({basePrice: 110_000_000n})}), null);
   // The age is that of the Adapter's recorded price, not of the price account.
   for (const [kind, most] of [[0, 60n], [2, 120n]]) {
     const price = at({kind, publishTime: 5_000n});
     const when = now => ({at: {slot: 700n, now}});
-    assert.notEqual(gap(price, when(1_000n + most)), null);
-    assert.equal(gap(price, when(1_001n + most)), null);
-    assert.notEqual(gap(price, when(970n)), null);
-    assert.equal(gap(price, when(969n)), null);
+    assert.notEqual(record(price, when(1_000n + most)), null);
+    assert.equal(record(price, when(1_001n + most)), null);
+    assert.notEqual(record(price, when(970n)), null);
+    assert.equal(record(price, when(969n)), null);
   }
 });
 
-test('the gap behind a packet\'s own record and refresh is that of the mark one step reaches', () => {
+test('the record behind a packet\'s own record and refresh is that of the mark one step reaches', () => {
   const clock = {slot: 700n, now: 1_000n};
   const price = (published, change = {}) => ({kind: 2, run: 0, follower: 0n, look: 0n, settled: 1n, publishTime: 1_000n,
     price: published, conf: 0n, ...change});
-  const state = (published, change) => ({price: price(published, change),
+  const context = {high: 0n, low: 0n, priorHigh: 0n, priorLow: 0n, lookSlot: 0n};
+  const state = (published, change) => ({price: price(published, change), context,
     market: {state: 'active', markPrice: 100_000_000n, lastOracleSlot: 600n, maxMoveBps: 75n, activeLegs: 1n, oiLong: 1n,
       oiShort: 1n, rawBasisLong: 1n, rawBasisShort: 1n},
     adapter: {basePrice: 100_000_000n, baseTime: 900n, baseSeen: 900n, baseLive: 1n, baseConf: 0n, maxFeedAge: 120n,
       maxConfBps: 500n}});
-  const after = (published, change) => additionGap(afterPriceSteps(state(published, change), clock), clock);
-  assert.equal(after(100_500_000n), 20n);
+  const after = (published, change) => additionRecord(afterPriceSteps(state(published, change), clock), clock);
+  assert.equal(after(100_500_000n).gapBps, 20n);
   assert.equal(after(110_000_000n), null);
   // A publication that the record does not take leaves no mark for the check.
   assert.equal(after(100_500_000n, {conf: 6_000_000n}), null);
   // An older publication changes nothing, so the stored price stands; a newer one that is too old ends the price.
-  assert.equal(after(100_500_000n, {publishTime: 879n}), 20n);
+  assert.equal(after(100_500_000n, {publishTime: 879n}).gapBps, 20n);
   const stale = {...state(100_500_000n, {publishTime: 879n})};
   stale.adapter = {...stale.adapter, baseTime: 800n, baseSeen: 800n};
-  assert.equal(additionGap(afterPriceSteps(stale, clock), clock), null);
+  assert.equal(additionRecord(afterPriceSteps(stale, clock), clock), null);
   // Without a mark only an empty market takes a price, from 10,000 on.
   const first = (published, change) => {
     const before = state(published);
     const empty = {activeLegs: 0n, oiLong: 0n, oiShort: 0n, rawBasisLong: 0n, rawBasisShort: 0n};
-    return additionGap(afterPriceSteps({...before, market: {...before.market, ...empty, markPrice: 0n, ...change}}, clock), clock);
+    return additionRecord(afterPriceSteps({...before, market: {...before.market, ...empty, markPrice: 0n, ...change}}, clock), clock);
   };
   assert.equal(first(9_999n), null);
-  assert.equal(first(10_000n), 20n);
+  assert.equal(first(10_000n).gapBps, 20n);
   assert.equal(first(10_000n, {activeLegs: 1n, oiLong: 1n, oiShort: 1n}), null);
   // A pool source: the packet's look is taken to read as the last one.
-  assert.equal(after(100_500_000n, {kind: 0, settled: 1n, follower: 100_500_000n, look: 650n << 16n | 40n}), 40n);
+  assert.deepEqual(after(100_500_000n, {kind: 0, settled: 1n, follower: 100_400_000n, lookPrice: 100_700_000n, look: 650n << 16n | 40n}),
+    {gapBps: 0n, follower: 100_400_000n, lookPrice: 100_700_000n, lookSlot: 700n, high: 100_700_000n, low: 100_700_000n});
 });
 
 test('every order of this line goes behind the mark check, and only a part beyond what the pool holds adds', () => {
@@ -348,26 +416,31 @@ test('every order of this line goes behind the mark check, and only a part beyon
 test('the client quotes and sizes as the program does, by the age and the price of the last look', () => {
   const {rows, mark, bandBps, slot, ...settings} = JSON.parse(readFileSync(new URL('fixtures/quotes.json', import.meta.url)));
   const pool = Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, BigInt(value)]));
-  let [looked, waited] = [0, 0];
+  let [looked, flat, waited] = [0, 0, 0];
   for (const row of rows) {
     const {expect, ...asked} = Object.fromEntries(Object.entries(row)
       .map(([name, value]) => [name, name === 'expect' ? value : BigInt(value)]));
-    const ask = {...asked, mark: BigInt(mark), bandBps: BigInt(bandBps), slot: BigInt(slot)};
+    const ask = {...asked, mark: BigInt(mark), bandBps: BigInt(bandBps), slot: BigInt(slot),
+      ...countedWindow(asked, asked.lookSlot, BigInt(slot))};
     const wanted = expect.error ? {error: Number(expect.error)} : {price: BigInt(expect.price), qty: BigInt(expect.qty)};
     assert.deepEqual(quote(pool, ask), wanted, JSON.stringify(row));
     waited += wanted.error === ERROR.lookNeeded ? 1 : 0;
-    // the opening room of a trade against the pool's own position asks the same rule
-    if (ask.makerContracts === 0n || ask.oldPrice !== 0n) continue;
-    const look = {price: ask.lookPrice, slot: ask.lookSlot};
-    const market = {state: 'active', markPrice: ask.mark, imBps: ask.bandBps + 1_667n, mmBps: 1_667n, maxOi: 0n,
+    // the opening room asks the same rule, against the pool's own position and on a flat pool
+    if (ask.oldPrice !== 0n) continue;
+    const record = {gapBps: 0n, follower: ask.follower, lookPrice: ask.lookPrice, lookSlot: ask.lookSlot, high: ask.high,
+      low: ask.low};
+    // the ceiling leaves the row's quantity, so that the largest fill is the row's
+    const market = {state: 'active', markPrice: ask.mark, imBps: ask.bandBps + 1_667n, mmBps: 1_667n, maxOi: ask.qty,
       oiLong: 0n, oiShort: 0n, lastOracleSlot: ask.slot, maxStaleness: 50n};
     const {fills} = openingRoom(pool, {takerBuys: ask.takerBuys !== 0n, market, slot: ask.slot, makerSide: ask.makerSide,
-      held: ask.makerContracts, look});
-    if (wanted.error) assert.deepEqual(fills, [], JSON.stringify(row));
+      held: ask.makerContracts, record});
+    // a row whose price does not fit whole may fit in a part
+    if (wanted.error) assert.ok(fills.length === 0 || fills[0].qty < ask.qty, JSON.stringify(row));
     else {
       assert.equal(fills[0].price, wanted.price, JSON.stringify(row));
-      looked += 1;
+      assert.equal(fills[0].qty, ask.makerContracts === 0n ? wanted.qty : ask.makerContracts, JSON.stringify(row));
+      if (ask.makerContracts === 0n) flat += 1; else looked += 1;
     }
   }
-  assert.ok(rows.length === 244 && looked > 60 && waited > 40, `${rows.length} rows, ${looked} fills, ${waited} refusals`);
+  assert.ok(rows.length === 348 && looked > 60 && flat > 60 && waited > 40, `${rows.length} rows, ${looked} and ${flat} fills, ${waited} refusals`);
 });
