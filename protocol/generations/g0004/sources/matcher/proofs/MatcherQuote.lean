@@ -166,6 +166,10 @@ theorem require_err {α : Type} {b : Bool} {e : UInt64} {f : Unit → Scalar α}
     (Scalar.require b e >>= f).eval = .error e := by
   subst h; rfl
 
+/-- Apart from `capacity_ok`, as `omega` leaves a term there on which the second kernel runs out of stack. -/
+theorem under_max {q r : Nat} (whole : q < 10000000) (rest : r < 1000000) : q * 1000000 + r ≤ 10000000000000 := by
+  omega
+
 theorem capacity_ok (p : Pool) (a : Ask) (v : Valid a) :
     ∃ cap, (capacity p.money p.depth a.mark).eval = .ok cap ∧ cap.toNat = capN p a := by
   have m := v.mark
@@ -221,7 +225,8 @@ theorem capacity_ok (p : Pool) (a : Ask) (v : Valid a) :
     obtain ⟨q, run, val⟩ := mulDiv_ok funds POS_SCALE (INVENTORY_DEN * a.mark) (by rw [per]; omega) fits
     rw [scale, per] at val
     refine ⟨q, run, ?_⟩
-    rw [val, large]; omega
+    rw [val, large]
+    exact (Nat.min_eq_left (under_max (Nat.lt_of_not_le big) low)).symm
 
 theorem priceRoom_val (a : Ask) (v : Valid a) : (priceRoom a.mark a.takerBuys).toNat = priceRoomN a := by
   have m := v.mark

@@ -4,7 +4,7 @@
 """The main theorems of this line, for replay.sh: every name in the first column of the tables of theorems in the READMEs.
 
 A table counts if its first heading is "Theorem" or "Statement". A name in it that no proof file declares is an error, so
-what the READMEs say is proved and what is replayed cannot drift apart. Prints one line for each program: the program, its
+what the READMEs say is proved and what is replayed cannot drift apart. Prints one line for each export: the program, its
 modules and its names, separated by tabs, the lists by spaces.
 
 Usage: replay_names.py <folder of the line>"""
@@ -68,6 +68,18 @@ def program_of(path):
     return {"handover": "curve"}.get(program, program if program in PROGRAMS else "wrapper")
 
 
+def order(export):
+    program, _, apart = export.partition("-")
+    return PROGRAMS.index(program), apart
+
+
+def export_of(path):
+    """The export of a proof file: its program, or one of its own for a file that rests on this line's own `Steps`. The
+    other files rest on the released line's module of the same declarations, and no export can import both."""
+    apart = re.search(r"^import PerpUpG0004\.Steps$", path.read_text(), re.M)
+    return program_of(path) + ("-steps" if apart else "")
+
+
 def collect(line):
     sources = line / "sources"
     files = {folder: sorted((sources / folder).glob("proofs/*.lean")) for folder in ("matcher", "price", "register", "curve", ".")}
@@ -86,13 +98,13 @@ def collect(line):
             if not hits:
                 missing.append(f"{readme}:{number}: no proof file declares {name}")
             for full, path in hits:
-                modules, theorems = found[program_of(path)]
+                modules, theorems = found[export_of(path)]
                 modules.add(path.stem if path.parent.parent.name == "matcher" else f"PerpUpG0004.{path.stem}")
                 theorems.add(full)
     missing += [f"no theorem of the {program}" for program in PROGRAMS if program not in found]
     if missing:
         raise SystemExit("\n".join(missing))
-    return [(program, sorted(found[program][0]), sorted(found[program][1])) for program in PROGRAMS]
+    return [(program, sorted(found[program][0]), sorted(found[program][1])) for program in sorted(found, key=order)]
 
 
 if __name__ == "__main__":
