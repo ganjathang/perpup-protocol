@@ -131,6 +131,8 @@ instance (a l d : UInt64) : Reads (checkPoolKeys a l d) := by only_reads [checkP
 instance (a l d v q : UInt64) : Reads (checkPoolValues a l d v q) := by only_reads [checkPoolValues]
 instance (l : UInt64) : Reads (checkPoolZeros l) := by only_reads [checkPoolZeros]
 instance (x m a e : UInt64) : Reads (checkEscrow x m a e) := by only_reads [checkEscrow]
+instance (a r d : UInt64) : Reads (checkEscrows a r d) := by only_reads [checkEscrows]
+instance (d : UInt64) : Reads (checkSupply d) := by only_reads [checkSupply]
 instance (d c q v : UInt64) : Reads (dexRecord d c q v) := by only_reads [dexRecord]
 instance (v q : UInt64) : Reads (checkVault v q) := by only_reads [checkVault]
 instance (m d : UInt64) : Reads (checkMarketTerms m d) := by only_reads [checkMarketTerms]
@@ -208,6 +210,34 @@ theorem Went.key (w : Went n s t) {p : UInt64} (h : s.stackSp.toNat ≤ p.toNat)
     readPubkey t p = readPubkey s p := key_same l fun x hx _ => w.mem x (Nat.le_trans h hx)
 end
 
+/-- The check of the market's form stands among the checks of the addresses, which write their seeds to the stack. -/
+theorem form_ran {arr r data found l : UInt64} {n : Nat} {u : Unit} {s a t : SvmState} (h : checkAddresses arr r data found l a = .ok u t)
+    (w : Went n s a) (p : found.toNat + 24 ≤ s.stackSp.toNat ∧ s.stackSp.toNat < 2 ^ 63) (room : n + 1440 ≤ s.stackSp.toNat) :
+    ∃ e, Went (n + 360) s e ∧ requireForm (e.readU64 (arr + 8 * 5)) (r + Rel.core) marketSize marketMagic errMarketForm e = .ok () e := by
+  unfold checkAddresses at h
+  obtain ⟨_, _, h1, h⟩ := bind_ok.mp h; rw [reads h1] at h
+  obtain ⟨_, _, h2, h⟩ := bind_ok.mp h
+  have w := w.next (pool_bump_below p.2) h2 (by omega)
+  obtain ⟨_, _, h3, h⟩ := bind_ok.mp h
+  have w := w.next (below64 ⟨by rw [UInt64.add_zero]; omega, p.2⟩) h3 (by omega)
+  obtain ⟨_, _, h4, -⟩ := bind_ok.mp h
+  unfold checkMarketAddresses at h4
+  obtain ⟨_, _, k1, h4⟩ := bind_ok.mp h4; rw [reads k1] at h4
+  obtain ⟨_, _, k2, h4⟩ := bind_ok.mp h4; rw [reads k2] at h4
+  obtain ⟨_, _, k3, h4⟩ := bind_ok.mp h4
+  have w := w.next (numbered_bump_below p.2) k3 (by omega)
+  obtain ⟨_, _, k4, h4⟩ := bind_ok.mp h4; rw [reads k4] at h4
+  obtain ⟨_, _, k5, h4⟩ := bind_ok.mp h4; rw [reads k5] at h4
+  obtain ⟨_, _, k6, h4⟩ := bind_ok.mp h4
+  have w := w.next (numbered_bump_below p.2) k6 (by omega)
+  obtain ⟨_, _, k7, h4⟩ := bind_ok.mp h4; rw [reads k7] at h4
+  obtain ⟨_, _, k8, h4⟩ := bind_ok.mp h4
+  obtain ⟨e8, x8⟩ := acc_read k8
+  rw [x8] at h4
+  obtain ⟨_, _, k9, -⟩ := bind_ok.mp h4
+  rw [reads k9, e8] at k9
+  exact ⟨_, ⟨w.low, by have := w.room; omega, w.mem⟩, k9⟩
+
 /-- The checks of the graduation that say something of the pool's shares or of the market's terms, each in the state in which it ran. `r` is the release's
     data: the account that the release names as the Wrapper must own the pool. -/
 structure Checked (arr data program : UInt64) (s a b c d : SvmState) : Prop where
@@ -220,6 +250,13 @@ structure Checked (arr data program : UInt64) (s a b c d : SvmState) : Prop wher
     releaseEscrowErrors d = .ok () d
   market : ∃ r values q e, Went 3000 s e ∧ checkMarketSide arr r data values q e = .ok () e
   evidence : ∃ r clock out v e f, Went 3000 s e ∧ checkEvidence arr r data clock out e = .ok v f
+  source : ∃ clock out v e f, Went 3000 s e ∧ checkEvidence arr (a.readU64 (arr + 8 * 0) + 88) data clock out e = .ok v f
+  form : ∃ e, Went 3000 s e ∧
+    requireForm (e.readU64 (arr + 8 * 5)) (a.readU64 (arr + 8 * 0) + 88 + Rel.core) marketSize marketMagic errMarketForm e = .ok () e
+  sides : ∃ found values q e, Went 3000 s e ∧ checkMarketSide arr (a.readU64 (arr + 8 * 0) + 88) data values q e = .ok () e ∧
+    checkOracleSide arr (a.readU64 (arr + 8 * 0) + 88) data found values e = .ok () e
+  escrows : checkEscrows arr (a.readU64 (arr + 8 * 0) + 88) data d = .ok () d
+  supply : checkSupply data d = .ok () d
 
 /-- **An accepted `assertGraduation` ran these checks.** At the state of each, memory at and above the stack pointer of the entry
     is as at the entry. The loader puts the accounts, their list and the instruction data there. -/
@@ -250,6 +287,7 @@ theorem graduation_checks {arr data program : UInt64} {u : Unit} {s t : SvmState
   rw [reads h12] at h h12
   obtain ⟨_, b1, h13, h⟩ := bind_ok.mp h
   have w13 := w6.next (addresses_below ⟨p4, top⟩) h13 (by omega)
+  obtain ⟨_, wf, form⟩ := form_ran h13 w6 ⟨p4, top⟩ (by omega)
   obtain ⟨_, b2, h14, h⟩ := bind_ok.mp h; rw [reads h14] at h
   obtain ⟨_, b3, h15, h⟩ := bind_ok.mp h; rw [reads h15] at h
   obtain ⟨_, b4, h16, h⟩ := bind_ok.mp h; rw [reads h16] at h
@@ -269,7 +307,7 @@ theorem graduation_checks {arr data program : UInt64} {u : Unit} {s t : SvmState
   obtain ⟨_, b15, h27, h⟩ := bind_ok.mp h
   have w27 := w23.next (quantities_below ⟨p6, top⟩) h27 (by omega)
   obtain ⟨_, b16, h28, h⟩ := bind_ok.mp h; rw [reads h28] at h h28
-  obtain ⟨_, b17, h29, h⟩ := bind_ok.mp h; rw [reads h29] at h
+  obtain ⟨_, b17, h29, h⟩ := bind_ok.mp h; rw [reads h29] at h h29
   obtain ⟨_, b18, h30, h⟩ := bind_ok.mp h
   have w30 := w27.next (dex_below top) h30 (by omega)
   obtain ⟨_, b19, h31, h⟩ := bind_ok.mp h
@@ -278,6 +316,10 @@ theorem graduation_checks {arr data program : UInt64} {u : Unit} {s t : SvmState
   obtain ⟨_, c2, k2, h31⟩ := bind_ok.mp h31; rw [reads k2] at h31
   rw [reads h31] at h h31
   obtain ⟨_, b20, h32, h⟩ := bind_ok.mp h
+  have every := h32
+  rw [reads every] at h every
+  have last := h
+  rw [reads last] at last
   unfold checkEscrows Verifier.keyAt at h32
   obtain ⟨_, d1, m1, h32⟩ := bind_ok.mp h32
   obtain ⟨_, d2, m2, m1⟩ := bind_ok.mp m1
@@ -292,7 +334,8 @@ theorem graduation_checks {arr data program : UInt64} {u : Unit} {s t : SvmState
   have more {n : Nat} {x : SvmState} (w : Went n s x) (l : n ≤ 3000) : Went 3000 s x := ⟨w.low, by have := w.room; omega, w.mem⟩
   subst e7 e8 e11 e12 e2 f2 e7'
   exact ⟨_, _, _, _, ⟨more w6 (by omega), more w30 (by omega), more w30 (by omega), more w30 (by omega)⟩, ⟨_, h8⟩, h12, k1, h31, m8,
-    ⟨_, _, _, _, more w27 (by omega), h28⟩, ⟨_, _, _, _, _, _, more w22 (by omega), h23⟩⟩
+    ⟨_, _, _, _, more w27 (by omega), h28⟩, ⟨_, _, _, _, _, _, more w22 (by omega), h23⟩,
+    ⟨_, _, _, _, _, more w22 (by omega), h23⟩, ⟨_, more wf (by omega), form⟩, ⟨_, _, _, _, more w27 (by omega), h28, h29⟩, every, last⟩
 
 theorem data_read {arr i v : UInt64} {s t : SvmState} (h : Verifier.dataAt arr i s = .ok v t) :
     v = s.readU64 (arr + 8 * i) + 88 ∧ t = s := by

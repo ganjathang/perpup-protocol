@@ -204,6 +204,7 @@ Neither that check nor these theorems prove the compiled binary.
 | `reduce_always_quoted` | rule | A fill that reduces the pool and does not wait for a look is quoted at any price age and capacity and without an accepted mark, at most `h` from the mark (rounded up to a tick) and what a look of its slot lies on the taker's side. |
 | `init_accepted`, `settings_stay` | call | `Init` needs a fresh, signing account and settings that fit, writes what was sent and names no checked mark; an accepted quote leaves settings and check. |
 | `direct_call_writes_only_context` | call | Whoever calls `Quote`, only the context's data changes and no program is called. |
+| `check_takes_five`, `check_context`, `quote_context` | call | An accepted `CheckMark` has exactly five accounts. Its first account, and that of an accepted quote, belongs to this program, has the length of a context and starts with its mark. |
 
 The statements about a fill that adds take the recorded gap as smaller than 2^63 (`GapFits`): `check_records` says so for
 every `CheckMark` at a mark and a follower of at most Core's highest price, which are the prices that Core and the price

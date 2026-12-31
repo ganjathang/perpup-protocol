@@ -977,6 +977,16 @@ theorem damm_inside {n : Nat} {x : Query.Inputs (Fin n)} {pool vaultA vaultB : F
       stored (byteArrayReadU64 (x.acct pool).data 448) (byteArrayReadU64 (x.acct pool).data 440) :=
   ⟨(below_is ..).mp is.above, (below_is ..).mp is.under⟩
 
+/-- **Its price is one that the program can store**, in every fee mode: the root lies from `2^32` to below `2^96`. -/
+theorem damm_root {n : Nat} {x : Query.Inputs (Fin n)} {pool vaultA vaultB : Fin n} {p : PoolSeen}
+    (is : PriceSources.DammIs x pool vaultA vaultB p) :
+    2 ^ 32 ≤ stored (byteArrayReadU64 (x.acct pool).data 464) (byteArrayReadU64 (x.acct pool).data 456) ∧
+      stored (byteArrayReadU64 (x.acct pool).data 464) (byteArrayReadU64 (x.acct pool).data 456) < 2 ^ 96 := by
+  obtain ⟨_, _, priced, -⟩ := is.seen
+  refine Classical.byContradiction fun out => ?_
+  rw [root_refused (by omega)] at priced
+  cases priced
+
 /-! ### What can be sold out of one range -/
 
 /-- The leading 64 bits of a value that is not 0, times two to its length, are the value times `2^64` or less, and one

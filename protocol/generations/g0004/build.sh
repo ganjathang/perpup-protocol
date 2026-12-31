@@ -220,7 +220,7 @@ for module in Policy Layout Program; do
   module_job "$matcher_path" "$matcher" "$stage/matcher" "PerpUpG0004/Matcher/$module"
 done
 program_job "$matcher_path" PerpUpG0004.Matcher.Program PerpUpG0004.Matcher.entry matcher.so
-for module in MatcherSpec MatcherCurve MatcherQuote MatcherHandler MatcherProps MatcherCheck MatcherRoom; do
+for module in MatcherSpec MatcherCurve MatcherQuote MatcherHandler MatcherProps MatcherCheck MatcherRoom MatcherListed; do
   module_job "$matcher_path" "$matcher/proofs" "$stage/matcher" "$module"
 done
 
@@ -275,12 +275,13 @@ for module in Steps Payment Orders; do
   module_job "$programs_path" "$programs" "$programs" "PerpUpG0003/$module"
 done
 # What the calls of a graduation and of a reservation leave untouched: these use the same reasoning.
-for module in GraduationProofs CallFrame CallRules GraduationMoney ReservationProofs EntryProofs EmptiedProofs; do prove "$module"; done
+for module in GraduationProofs CallFrame CallRules GraduationMoney ReservationProofs EntryProofs EmptiedProofs ResolvedProofs; do prove "$module"; done
 # From the state that the loader makes to the premises of the functions.
-for module in Loader{Input,Entry,Wrapper,Verifier,Emptied,Listed,Register,Curve,WrapperServed,Checks,WalkChecks}; do prove "$module"; done
+for module in Loader{Input,Entry,Wrapper,Verifier,Emptied,Resolved,Listed,Register,Curve,WrapperServed,Checks,WalkChecks}; do prove "$module"; done
 stage_proofs "$programs/PerpUpG0004" "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean
-for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Record,Handlers,Checks}; do prove "$module"; done
-for module in HandoverMoney HandoverJoined LoaderRegisterJoined CurvePhase LoaderCurveJoined; do prove "$module"; done
+for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied,Operator,Resolved,Proposed,Governed} Curve{Model,Record,Handlers,Checks}; do prove "$module"; done
+for module in HandoverMoney HandoverJoined LoaderRegisterJoined LoaderRegisterChecked CurvePhase LoaderCurveJoined \
+  FinalizeChecked LoaderFinalized; do prove "$module"; done
 
 # The pool accounting. Its model compares with the released Feed's rule and with the decision table.
 lp_table() { node "$proofs/table.mjs" >"$programs/PerpUpG0004/Wrapper/LpTable.lean"; }
@@ -297,7 +298,8 @@ for module in LpModel LpDecision LpPots LpLoss LpRuns LpEmptied LpSteps LpAccoun
   LpTaken LpNamed LpHistorySteps LpHistoryQuiet LpHistory MarketUse MarketClosing LpAsserted LpHistoryChecks \
   LpLeavingChecks LpRefreshedChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks MarketClosingChecks \
   LpAssertedChecks HandoverJoinedChecks LoaderWrapperJoined LpResolved LoaderWrapperUses CurvePlace CurveOnce \
-  CurveTerms CurveTermsChecks VerifierReads VerifierTerms LoaderGraduated LoaderWrapperTaken; do prove "$module"; done
+  CurveTerms CurveTermsChecks VerifierReads VerifierTerms LoaderGraduated LoaderWrapperTaken \
+  VerifierAccounts LoaderStarts WrapperNamed WrapperBounds; do prove "$module"; done
 prove LpNoShare
 # The pool price program and the proofs about it. Its keys are Mainnet's and no identity of it is frozen.
 run mkdir -p "$programs/PerpUpG0004/Price"

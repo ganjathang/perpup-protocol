@@ -65,7 +65,8 @@ def program_of(path):
     and the reservation belong to the Wrapper."""
     word = re.match(r"(?:Loader)?([A-Z][a-z]*)", path.stem)
     program = word[1].lower() if word else ""
-    return {"handover": "curve"}.get(program, program if program in PROGRAMS else "wrapper")
+    other = {"handover": "curve", "finalize": "curve", "finalized": "curve", "resolved": "verifier", "starts": "verifier"}
+    return other.get(program, program if program in PROGRAMS else "wrapper")
 
 
 def order(export):

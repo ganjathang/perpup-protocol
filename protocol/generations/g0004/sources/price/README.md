@@ -398,6 +398,7 @@ or `RefreshHop` in a reached chain.
 | `root_is`, `root_refused` | the stored root, any two words | Every root from `2^32` to `2^96 - 1` gives a ratio, with the rounding and the error [above](#pools-with-concentrated-liquidity-the-arithmetic) against `root^2 / 2^128`; every other is refused |
 | `bin_is`, `bin_refused` | the stored price, any two words | The same against `price / 2^64`, from 2 up; 0 and 1 are refused |
 | `within_of_is`, `look_pool_near`, `look_hop_near` | a ratio of these in the place of the reserves; the look's result; the exponent at most 19 | For either order of the tokens: with one pool the price is at most `1 / (2^51 - 1)` of it above the exact price, and below it by at most one millionth and `2^-51` of it. With two pools, of any kinds, the same with both errors and the rounding of `look_hop_is`. That a pool's program stores its price as described is not part of it |
+| `damm_root`, `PumpIs`, `DammIs` | a DAMM v2 or PumpSwap pool that was read | The stored root of a DAMM v2 pool lies from 2^32 to below 2^96 in every fee mode. For a PumpSwap pool the reserves that count, virtual ones included, do not wrap (`PumpIs.noWrap`) |
 
 Axioms: at most `propext`, `Classical.choice` and `Quot.sound`. `PriceChecks.lean` runs `entry` from serialized accounts:
 all six instructions are accepted, from 304 zero bytes to a publication. That is evaluated by `#guard`, not proved, and
