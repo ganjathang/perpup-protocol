@@ -621,7 +621,7 @@ theorem resolved_targets (i : Input s arr 15) (stack : 8192 ≤ s.stackSp.toNat)
     rw [eb j l]; exact slot _ (by rw [show (j + 1).toNat = j.toNat + 1 from plus (n := 1) (by simp; omega)]; omega)
   unfold redeemResolved
   refine only_bind still fun p z1 ck => ?_
-  obtain ⟨rfl, u, set, -, -, -, status, known, late⟩ := LpTerminal.redeemer_ok i ck (by omega)
+  obtain ⟨rfl, u, set, -, -, -, -, status, known, late⟩ := LpTerminal.redeemer_ok i ck (by omega)
   have q1 := u.room; have q1' := u.low
   have g1 : Stays 368 room (Slots s arr 15) s z1 := .uses (housed_slots i spaced lens) u set top
   have at1 (j : UInt64) (l : j.toNat < 12) : acct z1 (arr + 8) j = role s (arr + 8) j := ib.same u.ran j l

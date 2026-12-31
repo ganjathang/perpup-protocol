@@ -26,6 +26,8 @@ namespace PerpUpG0004.Wrapper
   let shares ← loadU64 data 1
   SolanaM.require (shares != 0 && shares <= (← balance source)) errShares
   SolanaM.require ((← knownMarket (← acc arr 3) p) >= 2) errNotResolved
+  -- The payment is valued from the pool's account, also once the market is gone.
+  requirePortfolio (← acc (arr + 8) Blk.portfolio)
   return p
 
 /-- No margin is locked any more, so the whole equity is available: `floor(shares x E / T)`. No exit fee. -/
@@ -61,6 +63,8 @@ namespace PerpUpG0004.Wrapper
   SolanaM.require ((← supply (← acc block Blk.shareMint)) == 0) errOrphan
   SolanaM.require ((← loadU64 p Pool.pendingDepositQuote) == 0 && (← loadU64 p Pool.pendingRedeemShares) == 0) errOrphan
   SolanaM.require ((← loadU64 p Pool.owedQuote) == 0 && (← loadU64 p Pool.owedShares) == 0) errOrphan
+  -- What is recovered is valued from the pool's account, also once the market is gone.
+  requirePortfolio (← acc block Blk.portfolio)
 
 @[noinline] def recoverOrphan (block program : Ptr) : SolanaM Unit := do
   let v ← stackAlloc PoolVal.block

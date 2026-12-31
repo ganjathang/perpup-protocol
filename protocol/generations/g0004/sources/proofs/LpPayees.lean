@@ -582,7 +582,7 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
   have sl (j : UInt64) (l : j.toNat < 15) : Slots s arr 15 (role s arr j) := ⟨j, l, rfl⟩
   unfold redeemResolved
   refine Runs.pass fun p z1 ck => ?_
-  obtain ⟨ep, u, -, isPool, ⟨signed, quote⟩, tok, status, known, late⟩ := redeemer_ok i ck (by omega)
+  obtain ⟨ep, u, -, isPool, ⟨signed, quote⟩, tok, -, status, known, late⟩ := redeemer_ok i ck (by omega)
   have q1 := u.room
   have slot1 (j : UInt64) (l : j.toNat < 12) : acct z1 (arr + 8) j = acct s (arr + 8) j := bs.same u.ran l
   have b1 := bs.keep u.ran
