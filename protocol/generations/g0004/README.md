@@ -1680,6 +1680,11 @@ the statements, in the sections above.
   marked as executable, and that mark reaches the Register's input as it is. `Successor` says what an accepted proposal found in
   the two accounts; that this fixes the code is the loader's part. The model of the loader's input does not carry the mark, so
   it is in the statement about the function (`RegisterProposed.Frozen`) only.
+- **The runtime writes the instructions sysvar.** The account at the sysvar's address holds the instructions of the running
+  transaction in their order, each with its program, its accounts and its data, their number, and the place of the one that
+  runs now, and no program can write it. The Curve reads there that a `handover` is followed by the `finalize` of the same curve
+  and that this is the last instruction of the transaction. The programs check the address. A statement that speaks of the
+  next or the last instruction speaks of what this account says; that it says what the transaction holds is the runtime's part.
 - **The Token program leaves the length of an account as it is** when it moves tokens or changes the authority of a mint. This
   is the last part of `Ran`, for the five accounts that the Token program may write in the `handover`. It is a property of that
   program, not of calls.
