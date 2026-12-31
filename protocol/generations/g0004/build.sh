@@ -313,7 +313,23 @@ for module in Ids Constants Layout Math Concentrated Program; do
 done
 program_job "$programs_path" PerpUpG0004.Price.Program PerpUpG0004.Price.entry price.so
 stage_proofs "$programs/PerpUpG0004" "$price/proofs/"*.lean
-for module in Price{Runs,Step,Fields,Sources,Init,Bound,Cap,Word,History,Looks,Samples,Publish,Round,Gap,Reached,Checks,Settled,Concentrated}; do prove "$module"; done
+for module in Price{Runs,Step,Fields,Sources,Init,Bound,Cap,Word,History,Looks,Samples,Publish,LookOrder,Round,Gap,Reached,Checks,Settled,Concentrated}; do prove "$module"; done
+
+# The window over a history: the one proof about the Matcher and the price program together. Lean takes all of `PerpUpG0004`
+# from one folder, so the price modules that it rests on are copied beside the Matcher's.
+beside=(Price/{Ids,Constants,Layout,Math,Concentrated,Program} Price{Runs,Step,Fields,Sources,Init,Bound,Cap,Word,History,Looks,Samples,Publish,LookOrder})
+copies='' needed=''
+for module in "${beside[@]}"; do
+  copies+="$stage/matcher/PerpUpG0004/$module.olean"$'\x1f'
+  needed+=" PerpUpG0004.${module//\//.}"
+done
+copy_beside() (
+  cd "$programs/PerpUpG0004"
+  mkdir -p "$stage/matcher/PerpUpG0004/Price"
+  for module in "$@"; do cp "$module.olean" "$stage/matcher/PerpUpG0004/$module.olean"; done
+)
+job beside "$programs_path" "${copies%$'\x1f'}" '' "${needed# }" '' copy_beside "${beside[@]}"
+module_job "$matcher_path" "$matcher/proofs" "$stage/matcher" MatcherLooks
 
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls
@@ -391,7 +407,7 @@ written_job "$matcher_path" "$matcher" QuoteVectors.lean quotes.json \
 check_inventory "$here/sources" "$programs/PerpUpG0004"
 
 if (( ! dry )); then
-  export -f compile fault_build written
+  export -f compile fault_build written copy_beside
   export here interface fixtures programs stage upstream svm work lean_path program_list matcher
   export PERPUP_STAGE="$stage" PERPUP_BASH="$BASH"
   PERPUP_LEAN_LIB="$(lean --print-libdir)"

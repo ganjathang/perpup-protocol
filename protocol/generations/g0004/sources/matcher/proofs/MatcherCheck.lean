@@ -690,16 +690,13 @@ theorem holding_after (looks : List Look) (named : ∀ l ∈ looks, l.1 ≠ 0)
     ⟨fun _ m => (nomatch m), fun _ => rfl, .inl rfl, rfl, rfl, rfl, rfl⟩
   exact go looks [] _ start named order fun _ _ => Nat.zero_le _
 
-/-- **What counts after any successive checks** are exactly the highest and lowest recorded price of the looks of the
-present bucket and of the one before it: every older one is gone. -/
-theorem counted_after (looks : List Look) (named : ∀ l ∈ looks, l.1 ≠ 0)
-    (order : looks.Pairwise fun a b => a.1.toNat ≤ b.1.toNat) (now : UInt64)
+/-- What counts of a window that holds the looks: their highest and lowest recorded price in the present bucket and the one
+before it. -/
+theorem counted_held (looks : List Look) (s : Window × UInt64) (h : Holding looks s) (now : UInt64)
     (past : ∀ l ∈ looks, l.1.toNat ≤ now.toNat) :
-    counted (after looks).1 (after looks).2 now =
+    counted s.1 s.2 now =
       (highest (priced looks fun b => decide (b = bucketOf now) || decide (b + 1 = bucketOf now)),
         lowest (priced looks fun b => decide (b = bucketOf now) || decide (b + 1 = bucketOf now))) := by
-  have h := holding_after looks named order
-  generalize after looks = s at h ⊢
   unfold counted
   simp only [Math.select64_eq, bucket_same, bucket_next, Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq]
   by_cases z : s.2 = 0
@@ -740,6 +737,16 @@ theorem counted_after (looks : List Look) (named : ∀ l ∈ looks, l.1 ≠ 0)
         omega
     rw [gone]
     rfl
+
+/-- **What counts after any successive checks** are exactly the highest and lowest recorded price of the looks of the
+present bucket and of the one before it: every older one is gone. -/
+theorem counted_after (looks : List Look) (named : ∀ l ∈ looks, l.1 ≠ 0)
+    (order : looks.Pairwise fun a b => a.1.toNat ≤ b.1.toNat) (now : UInt64)
+    (past : ∀ l ∈ looks, l.1.toNat ≤ now.toNat) :
+    counted (after looks).1 (after looks).2 now =
+      (highest (priced looks fun b => decide (b = bucketOf now) || decide (b + 1 = bucketOf now)),
+        lowest (priced looks fun b => decide (b = bucketOf now) || decide (b + 1 = bucketOf now))) :=
+  counted_held looks _ (holding_after looks named order) now past
 
 /-! ### Over a history -/
 

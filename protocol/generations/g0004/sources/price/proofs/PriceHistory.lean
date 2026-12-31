@@ -339,39 +339,33 @@ theorem became_sound {slot : UInt64} {old new : ByteArray} (sound : SoundData sl
 theorem acct_of {c : Chain} {k : Pubkey} {a : ChainAcct} (get : c.accts k = some a) : c.acctOrEmpty k = a := by
   simp only [Chain.acctOrEmpty, get]
 
-/-- What holds of all-zero data, stays as slots pass, and is kept by `Became`, holds of every account that the program
-owns, in every chain that a history leads to. The history starts before the program owned any account, and may hold any
-instructions of any programs. -/
-theorem reached_keeps (P : UInt64 → ByteArray → Prop)
-    (zeroed : ∀ now (data : ByteArray), (∀ i, i < data.size → byteArrayRead data i = 0) → P now data)
-    (later : ∀ (now next : UInt64) data, now.toNat ≤ next.toNat → P now data → P next data)
-    (keeps : ∀ slot old new, P slot old → Became slot old new → P slot new)
-    (dep : Deployment) (c : Chain) (reached : Reached entry dep c) (k : Pubkey) (a : ChainAcct)
-    (get : c.accts k = some a) (own : a.owner = dep.progId) : P c.slot a.data := by
-  obtain ⟨is, notSystem, c₀, history, fresh, path⟩ := reached
-  have start : ∀ k a, c₀.accts k = some a → a.owner = dep.progId → P c₀.slot a.data := fun k a get own => by
-    refine absurd own (fun own => fresh.unowned k ?_)
-    simp only [Chain.acctOrEmpty, get]
-    exact own
-  clear fresh
-  suffices carry : ∀ {b}, HistoryPath (EntryStep dep) b history c →
-      (∀ k a, b.accts k = some a → a.owner = dep.progId → P b.slot a.data) →
-      ∀ k a, c.accts k = some a → a.owner = dep.progId → P c.slot a.data from carry path start k a get own
-  clear path start get own
-  intro b path
+/-- What holds of every account of the program in a chain `b`, holds of all-zero data, stays as slots pass and is kept by
+`Became`, holds of every account of the program in every chain that a history leads to from `b`. `first` is a slot that `b`
+has reached: no later chain is before it. The history may hold any instructions of any programs. -/
+theorem path_keeps {dep : Deployment} (is : dep.entrypoint = entry) (notSystem : dep.progId ≠ systemProgId) (first : Nat)
+    (P : Pubkey → UInt64 → ByteArray → Prop)
+    (zeroed : ∀ k now (data : ByteArray), first ≤ now.toNat → (∀ i, i < data.size → byteArrayRead data i = 0) → P k now data)
+    (later : ∀ k (now next : UInt64) data, now.toNat ≤ next.toNat → P k now data → P k next data)
+    (keeps : ∀ k slot old new, first ≤ slot.toNat → P k slot old → Became slot old new → P k slot new)
+    {b c : Chain} {history : List TxEntry} (path : HistoryPath (EntryStep dep) b history c) (since : first ≤ b.slot.toNat)
+    (before : ∀ k a, b.accts k = some a → a.owner = dep.progId → P k b.slot a.data) :
+    ∀ k a, c.accts k = some a → a.owner = dep.progId → P k c.slot a.data := by
   induction path with
-  | nil => exact id
+  | nil => exact before
   | @entry b b' _ e _ step _ ih =>
-    intro before
-    refine ih ?_
+    have now : first ≤ b'.slot.toNat := by
+      cases step with
+      | ours => exact since
+      | other _ rules _ => exact Nat.le_trans since rules.slotMono
+    refine ih now ?_
     cases step with
     | ours policy signed bounds unlinked run recorded =>
       intro k a get own
       obtain ⟨slot, whole, became⟩ := step_leaves is (.ours policy signed bounds unlinked run recorded) k
-      have now := acct_of get
-      rw [now] at whole became
+      have there := acct_of get
+      rw [there] at whole became
       rw [slot]
-      refine keeps _ _ _ ?_ became
+      refine keeps _ _ _ _ since ?_ became
       have owner : (b.acctOrEmpty k).owner = dep.progId := by
         rw [whole] at own
         exact own
@@ -384,23 +378,36 @@ theorem reached_keeps (P : UInt64 → ByteArray → Prop)
         exact before k old had owner
     | @other _ p notOurs rules _ =>
       intro k a' get own
-      have new (h : b.accts k = none ∨ ∃ a, b.accts k = some a ∧ a.owner ≠ dep.progId) : P b'.slot a'.data :=
-        zeroed _ _ (rules.assignZeroInit dep.progId k a' (fun same => notOurs same.symm) h get own)
+      have new (h : b.accts k = none ∨ ∃ a, b.accts k = some a ∧ a.owner ≠ dep.progId) : P k b'.slot a'.data :=
+        zeroed _ _ _ now (rules.assignZeroInit dep.progId k a' (fun same => notOurs same.symm) h get own)
       cases had : b.accts k with
       | none => exact new (.inl had)
       | some a =>
         by_cases mine : a.owner = dep.progId
-        · obtain ⟨lam, _, now⟩ := rules.ownerRule k a had (fun same => notOurs (same.symm.trans mine))
-          rw [now] at get
+        · obtain ⟨lam, _, there⟩ := rules.ownerRule k a had (fun same => notOurs (same.symm.trans mine))
+          rw [there] at get
           obtain rfl := Option.some.inj get
-          exact later _ _ _ rules.slotMono (before k a had mine)
+          exact later _ _ _ _ rules.slotMono (before k a had mine)
         · exact new (.inr ⟨a, had, mine⟩)
   | reap _ ih =>
-    intro before
-    exact ih fun k a get own => before k a (reapZeroLamportAccounts_accts_some.mp get).1 own
+    exact ih since fun k a get own => before k a (reapZeroLamportAccounts_accts_some.mp get).1 own
   | time slot accts _ ih =>
-    intro before
-    exact ih fun k a get own => later _ _ _ slot (before k a (accts ▸ get) own)
+    exact ih (Nat.le_trans since slot) fun k a get own => later _ _ _ _ slot (before k a (accts ▸ get) own)
+
+/-- The same from the start: what holds of all-zero data, stays as slots pass, and is kept by `Became`, holds of every account
+that the program owns, in every chain that a history leads to. The history starts before the program owned any account. -/
+theorem reached_keeps (P : UInt64 → ByteArray → Prop)
+    (zeroed : ∀ now (data : ByteArray), (∀ i, i < data.size → byteArrayRead data i = 0) → P now data)
+    (later : ∀ (now next : UInt64) data, now.toNat ≤ next.toNat → P now data → P next data)
+    (keeps : ∀ slot old new, P slot old → Became slot old new → P slot new)
+    (dep : Deployment) (c : Chain) (reached : Reached entry dep c) (k : Pubkey) (a : ChainAcct)
+    (get : c.accts k = some a) (own : a.owner = dep.progId) : P c.slot a.data := by
+  obtain ⟨is, notSystem, c₀, history, fresh, path⟩ := reached
+  refine path_keeps is notSystem 0 (fun _ => P) (fun _ now data _ => zeroed now data) (fun _ => later)
+    (fun _ slot old new _ => keeps slot old new) path (Nat.zero_le _) (fun k a get own => ?_) k a get own
+  refine absurd own (fun own => fresh.unowned k ?_)
+  simp only [Chain.acctOrEmpty, get]
+  exact own
 
 /-- Every account that the program owns, in every chain that a history leads to, is sound at the slot of that chain. -/
 theorem reached_sound (dep : Deployment) (c : Chain) (reached : Reached entry dep c) (k : Pubkey) (a : ChainAcct)
