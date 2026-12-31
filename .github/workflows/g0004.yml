@@ -97,6 +97,7 @@ jobs:
             protocol/.build/generations/g0004/components/*.so
             protocol/.build/generations/g0004/components/*.log
             protocol/.build/generations/g0004/components/faults/*.so
+            protocol/.build/generations/g0004/components/client/**
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7

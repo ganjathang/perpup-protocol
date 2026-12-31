@@ -291,12 +291,14 @@ test('a fault list that fails or is empty stops the build', () => {
 });
 
 test('every fault names the tests that run it', () => {
-  const tests = testsOf(FAULTS);
-  assert.deepEqual([...new Set([...tests.values()].flat())].sort(), Object.keys(FAULTS).sort());
-  for (const test of tests.keys()) {
+  const named = testsOf(FAULTS);
+  assert.deepEqual([...new Set([...named.values()].flat())].sort(), Object.keys(FAULTS).sort());
+  for (const test of named.keys()) {
     const [suite, name] = test.split(':');
-    const folder = new URL(`harness/tests/${suite}/`, import.meta.url);
-    const found = readdirSync(folder).filter(file => readFileSync(new URL(file, folder), 'utf8').includes(`#[test]\nfn ${name}() {`));
+    // a suite is one file, a folder of modules, or both
+    const tests = new URL('harness/tests/', import.meta.url);
+    const files = readdirSync(tests, {recursive: true}).filter(file => file === `${suite}.rs` || file.startsWith(`${suite}/`) && file.endsWith('.rs'));
+    const found = files.filter(file => readFileSync(new URL(file, tests), 'utf8').includes(`#[test]\nfn ${name}() {`));
     assert.equal(found.length, 1, test);
   }
   for (const without of [{}, { a: {} }, { a: { tests: [] } }, { a: { tests: ['no_suite'] } }]) assert.throws(() => testsOf(without));
