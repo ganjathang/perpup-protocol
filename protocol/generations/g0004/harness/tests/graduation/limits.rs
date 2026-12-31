@@ -49,21 +49,25 @@ impl World {
     fn orders(&self, p: &Pool, buys: bool, maker: u64, held: u64, limit: Option<u64>) -> Vec<(u64, u64)> {
         let hex = |key| self.data(key).iter().map(|b| format!("{b:02x}")).collect::<String>();
         let script = r#"
-            const [client, core, market, portfolio, context, slot, buys, maker, held, limit] = process.argv.slice(1);
+            const [client, core, market, portfolio, context, price, slot, buys, maker, held, limit] = process.argv.slice(1);
             const from = name => import(`${client}/${name}.mjs`);
             const {readMarket, readPortfolio} = await from('core-accounts');
-            const {money, readContext} = await from('matcher');
+            const {money, readContext, readPriceLook} = await from('matcher');
             const {openingRoom} = await from('graduation');
             const account = text => ({owner: core, data: Buffer.from(text, 'hex')});
             const {depth, halfSpread, skew, slope, maxOi, baseCapacity} = readContext(Buffer.from(context, 'hex'));
             const pool = {money: money(readPortfolio(account(portfolio), core)), depth, halfSpread, skew, slope, maxOi, baseCapacity};
-            const {fills} = openingRoom(pool, {takerBuys: buys === 'true', makerSide: BigInt(maker), held: BigInt(held),
+            // the look that a `CheckMark` records of the pool price, none for a Pyth source
+            const record = readPriceLook(Buffer.from(price, 'hex'));
+            const spot = Buffer.from(price, 'hex').readBigUInt64LE(216);
+            const look = record.kind === 2 ? null : {price: spot, slot: record.look >> 16n};
+            const {fills} = openingRoom(pool, {takerBuys: buys === 'true', makerSide: BigInt(maker), held: BigInt(held), look,
               market: readMarket(account(market), core), slot: BigInt(slot), ...(limit ? {limit: BigInt(limit)} : {})});
             for (const {qty, price} of fills) console.log(`${qty} ${price}`);
         "#;
         let out = std::process::Command::new("node").args(["--input-type=module", "-e", script])
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../client")).arg(core().to_string())
-            .args([hex(p.market), hex(p.portfolio), hex(p.matcher)])
+            .args([hex(p.market), hex(p.portfolio), hex(p.matcher), hex(price_key(p.site.mint, p.unit))])
             .args([self.now().0.to_string(), buys.to_string(), maker.to_string(), held.to_string(), limit.map_or(String::new(), |l| l.to_string())]).output().expect("node");
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let text = String::from_utf8(out.stdout).unwrap();

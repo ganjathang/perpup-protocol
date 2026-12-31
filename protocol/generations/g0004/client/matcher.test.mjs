@@ -4,6 +4,8 @@
 // The matcher's client on its own. That the program answers as `quote` does is checked by the harness.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import {openingRoom} from './graduation.mjs';
 import {ERROR, additionGap, afterPriceSteps, readPriceLook, MAX_PRICE, POS_SCALE, SIDE, capacity, initData, largestFill, poolCanFund, quote, requestBytes, settingsFit,
   workingSettings} from './matcher.mjs';
 import {CURRENT} from './lines.mjs';
@@ -340,4 +342,32 @@ test('every order of this line goes behind the mark check, and only a part beyon
   assert.deepEqual([10n, 11n].map(quantity => CURRENT.adds(theirs, {buys: false, quantity})), [false, true]);
   assert.deepEqual([10n, 11n].map(quantity => CURRENT.adds(theirs, {buys: true, quantity})), [true, true]);
   assert.match(CURRENT.declines(1702), /new look of the pool price/);
+});
+
+// The quotes that the matcher's `compute` gives in Lean, written by `../sources/matcher/QuoteVectors.lean`.
+test('the client quotes and sizes as the program does, by the age and the price of the last look', () => {
+  const {rows, mark, bandBps, slot, ...settings} = JSON.parse(readFileSync(new URL('fixtures/quotes.json', import.meta.url)));
+  const pool = Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, BigInt(value)]));
+  let [looked, waited] = [0, 0];
+  for (const row of rows) {
+    const {expect, ...asked} = Object.fromEntries(Object.entries(row)
+      .map(([name, value]) => [name, name === 'expect' ? value : BigInt(value)]));
+    const ask = {...asked, mark: BigInt(mark), bandBps: BigInt(bandBps), slot: BigInt(slot)};
+    const wanted = expect.error ? {error: Number(expect.error)} : {price: BigInt(expect.price), qty: BigInt(expect.qty)};
+    assert.deepEqual(quote(pool, ask), wanted, JSON.stringify(row));
+    waited += wanted.error === ERROR.lookNeeded ? 1 : 0;
+    // the opening room of a trade against the pool's own position asks the same rule
+    if (ask.makerContracts === 0n || ask.oldPrice !== 0n) continue;
+    const look = {price: ask.lookPrice, slot: ask.lookSlot};
+    const market = {state: 'active', markPrice: ask.mark, imBps: ask.bandBps + 1_667n, mmBps: 1_667n, maxOi: 0n,
+      oiLong: 0n, oiShort: 0n, lastOracleSlot: ask.slot, maxStaleness: 50n};
+    const {fills} = openingRoom(pool, {takerBuys: ask.takerBuys !== 0n, market, slot: ask.slot, makerSide: ask.makerSide,
+      held: ask.makerContracts, look});
+    if (wanted.error) assert.deepEqual(fills, [], JSON.stringify(row));
+    else {
+      assert.equal(fills[0].price, wanted.price, JSON.stringify(row));
+      looked += 1;
+    }
+  }
+  assert.ok(rows.length === 244 && looked > 60 && waited > 40, `${rows.length} rows, ${looked} fills, ${waited} refusals`);
 });

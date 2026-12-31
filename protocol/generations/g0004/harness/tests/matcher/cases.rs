@@ -40,7 +40,8 @@ fn run(profile: &str) {
     let mut w = World::new(1_500 * ONE, WORKING);
     w.svm = simulator(profile);
     w.svm.airdrop(&solana_signer::Signer::pubkey(&w.payer), 1_000_000_000_000).unwrap();
-    w.wait(0);
+    // late enough for a look that is 151 slots old
+    w.wait(1_000);
     let (portfolio, scratch) = (Address::new_unique(), Address::new_unique());
     let mut answered = 0;
     let all = cases();
@@ -59,6 +60,13 @@ fn run(profile: &str) {
         let mut account = w.svm.get_account(&context).unwrap();
         account.data[32..40].copy_from_slice(&w.slot.to_le_bytes());
         account.data[40..48].copy_from_slice(&number(case, "mark").to_le_bytes());
+        // and for the look that it records, as many slots before this one as in the case
+        let look_slot = match number(case, "lookSlot") {
+            0 => 0,
+            at => w.slot - (number(case, "slot") - at),
+        };
+        account.data[88..96].copy_from_slice(&number(case, "lookPrice").to_le_bytes());
+        account.data[96..104].copy_from_slice(&look_slot.to_le_bytes());
         w.svm.set_account(context, account).unwrap();
         let quote_accounts = vec![
             AccountMeta::new(context, false), AccountMeta::new_readonly(portfolio, false),
