@@ -3,7 +3,7 @@
 # Matcher
 
 The program that quotes prices for the pool's portfolio in Core's trade with a matcher (Op 23). One account per pool,
-no state besides settings written once. **In development, not deployed.**
+no state besides settings written once, what `CheckMark` records of the looks and the price window. **In development, not deployed.**
 
 ## Instructions
 

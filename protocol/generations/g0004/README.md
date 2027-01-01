@@ -203,7 +203,7 @@ are in [its description](sources/matcher/README.md#proofs-proofs).
 | `call_outside`, `distance_is_not_enough` | A successful call changes a byte of the accounts only between the owner field and the end of the room reserved for the data of an account that the call names as writable; derived from the runtime's `sysInvokeSignedC_preserves_non_writable`, if the runtime's write window of this call ends within that room, which `sized_fits` shows from the recorded lengths. The end of the data afterwards is no such boundary: a call that shortens an account may still write behind its new end. A concrete successful call shows that 10,328 bytes between two addresses do not protect the second: its writable account has 10,256 bytes of data. The room excludes it |
 | `sized_fits`, `call_housed`, `loaded_sized` | If the state records the lengths of the accounts (`Sized`, below), the write window of every accepted call ends within the room of its account, whatever the called program does. The caller's list of accounts must lie below them and name each at its own place (`Listing`); the statements about the programs derive that from how the calls are built. Accounts that lie beside each other are so recorded after the call too (`Housed`), so this is asked of the state in which a run begins only. In the state that the runtime model's loader makes of a transaction (`serializeTx`), every account that is given for the first time meets it |
 | `window_of`, `proposed_lengths_must_agree`, `proposed_is_not_committed`, `growth_counts_from_start`, `window_is_not_length` | The write window for data is at most the account's length at the call and 10,240 bytes, whatever the called program does. Concrete calls show what the runtime model checks beyond that: it refuses a call that hands back two different lengths of an account, and one that lengthens an account to more than 10,240 bytes above its length at the start of the instruction, if the state records that length. A length that a called program proposes need not be committed. Without the record a linked program can leave a length in the header that is larger than the window, which is why the record is a condition |
-| `handover_conserves` | From the entry to the exit of an accepted Curve `handover`, under the conditions below, with the curve record's words at the entry: the supply is at least the target; with `extra` the smaller of pot and pool part together and of the supply above the target, the reserve receiver ends with exactly the reserve and `extra`, the buffer receiver with exactly buffer, pot and pool part less `extra`; the escrow has the reserve less and the fee escrow the three counters; the share mint's supply at the exit is what it was at the entry. The record says the same (`Paid`): the capital paid and the buffer paid, nothing left in the three counters, and the protocol's and the ownerless part as they were |
+| `handover_conserves` | From the entry to the exit of an accepted Curve `handover`, under the conditions below, with the curve record's words at the entry: the supply is at least the target; with `extra` the smallest of pot and pool part together, of the supply above the target and, in a fair launch, of the curve fee rate of the target, the reserve receiver ends with exactly the reserve and `extra`, the buffer receiver with exactly buffer, pot and pool part less `extra`; the escrow has the reserve less and the fee escrow the three counters; the share mint's supply at the exit is what it was at the entry. The record says the same (`Paid`): the capital paid and the buffer paid, nothing left in the three counters, and the protocol's and the ownerless part as they were |
 | `graduate_joined` | The money of a market start in one statement, from the entry of an accepted `graduate` to its end, under the premises of `graduate_vault_delta`, those of `Parties` and the premise that the Curve's `handover` ran for the call (`Ran`, below). With reserve, target, buffer, pot and pool part as the curve record names them **at the entry**, and `extra` as in the row above: the supply is at least the target; the reserve escrow ends with exactly the reserve less and the fee escrow with exactly buffer, pot and pool part less; the share mint's supply is what it was; the receivers, without data at the entry, held exactly the reserve and `extra`, and the rest, when the call returned, and the buffer receiver ends empty; Core's vault ends with its balance at the entry and both; the pool's capital in Core is the paid capital, exactly the reserve and `extra`; the market's buffer has what the buffer receiver held more than when the call returned. The sums of the vault and of the market's buffer are in 64-bit arithmetic. It does not say that the reserve receiver ends empty. What it says about the end is about the words in memory where these fields lie, as in `graduate_vault_delta`; whether the accounts are still long enough for them is open (below) |
 | `receivers_sized` | An accepted Curve `handover` found both receivers with the length of a token account |
 | HandoverJoinedChecks.lean | An accepted `graduate` in which the Curve's own `handover` answers the call, with every premise of `graduate_joined`, `Ran` included, and its conclusions: for a curve without pot and pool part, and for one with both and a supply that leaves room for only a part of them. Evaluated by `#guard`, not proved; the Token program, Core, the Adapter and the others are stand-ins |
@@ -216,8 +216,8 @@ are in [its description](sources/matcher/README.md#proofs-proofs).
 | `handover_whole`, `finalize_ends`, `sweep_phase` | An accepted `handover` found the curve open or frozen and leaves it in the handover phase, at the end of the instruction and after all its calls. An accepted `finalize` found the handover phase and leaves the graduated phase and a recorded reserve of zero. An accepted `sweep` found another phase than the handover and leaves the phase as it was, if the curve's key is none of the keys of the four accounts that its calls may write |
 | `accepted_turn` | **The phase of a curve, for every accepted instruction of the Curve**, from the loader's state on. `openCurve` found an account without data; a purchase, a sale and a reset found the curve open, a reopening found it frozen and leaves it open; `sweep`, `handover` and `finalize` as in the row above. Which phase an opening, a purchase, a sale and a reset leave is not part of it |
 | `hands_over_once` | **A curve hands its reserve over at most once and is finalized at most once.** For any number of accepted instructions of the Curve with one account as the curve, in any order and beginning with any phase: at most one is a `handover` and at most one a `finalize`; behind the `handover` the phase is handover or graduated, and behind the `finalize` graduated. The premise is the history `Lived`: each instruction finds the phase byte that the one before left |
-| `open_place`, `opens_once`, `open_from_loader` | An accepted `openCurve` found account 1 without data and at the canonical address of an offer and the epoch that its data names. The offer is the SHA-256 digest of the mark `PUOFFER2` and of the coin, the target, the curve fee, the trading fee, the leverage and the price account that the data name (`Offered`), computed in the run; no account and no byte of the data gives it. Two accepted ones of the same program for the same coin, terms and epoch were given the same account, and the second found it without data, too. So an offer and an epoch have one place for a curve record. That the record stays there between instructions is not part of it |
-| `open_stores`, `opened_with_signed` | **A curve opens with the terms that its opener signed and its address was made from, or not at all**, from the loader's state to the accounts as they are written back. After an accepted `openCurve` the data of account 1 is 688 bytes long and holds the coin (byte 1 of the instruction's data), the target (byte 59), the curve fee (67), the trading fee (69), the leverage (71), which is 2 or 3, the price account (72) and the offer, which is the digest of these six; the account's key is the canonical address of that offer and the epoch. That these words stand in the run's memory at the end is proved for any called programs. That they lie within the account's data needs one premise about the System program, `SystemSizes`: `createCurve`, begun with the accounts as they are at the start of the instruction, leaves the account with the 688 bytes that its `Allocate` orders. With the runtime model's own System program that is so, and with one that accepts and does nothing the account stays empty: `CurveTermsChecks.lean` executes both, which is a test, not a proof; that the state is one the premise speaks of is proved (`creating_met`). It speaks of the end of the instruction (`commitIx`); an account without lamports is removed at the end of the transaction. It says nothing about who signed, nor about the other words of the record |
+| `open_place`, `opens_once`, `open_from_loader` | An accepted `openCurve` found account 1 without data and at the canonical address of an offer and the epoch that its data names. The offer is the SHA-256 digest of the mark `PUOFFER2` and of the coin, the target, the curve fee, the trading fee, the leverage, the price account and the kind (byte 104) that the data name (`Offered`), computed in the run; no account and no byte of the data gives it. Two accepted ones of the same program for the same coin, terms and epoch were given the same account, and the second found it without data, too. So an offer and an epoch have one place for a curve record. That the record stays there between instructions is not part of it |
+| `open_stores`, `opened_with_signed` | **A curve opens with the terms that its opener signed and its address was made from, or not at all**, from the loader's state to the accounts as they are written back. After an accepted `openCurve` the data of account 1 is 688 bytes long and holds the coin (byte 1 of the instruction's data), the target (byte 59), the curve fee (67), the trading fee (69), the leverage (71), which is 2 or 3, the price account (72), the kind (104) and the offer, which is the digest of these seven; the account's key is the canonical address of that offer and the epoch. That these words stand in the run's memory at the end is proved for any called programs. That they lie within the account's data needs one premise about the System program, `SystemSizes`: `createCurve`, begun with the accounts as they are at the start of the instruction, leaves the account with the 688 bytes that its `Allocate` orders. With the runtime model's own System program that is so, and with one that accepts and does nothing the account stays empty: `CurveTermsChecks.lean` executes both, which is a test, not a proof; that the state is one the premise speaks of is proved (`creating_met`). It speaks of the end of the instruction (`commitIx`); an account without lamports is removed at the end of the transaction. It says nothing about who signed, nor about the other words of the record |
 | `open_source`, `opened_on_source` | **A curve opens only on a finished price account of its coin.** After an accepted `openCurve`, from the loader's state: the account at position 13, as the instruction found it, has the address that the data name (72), which is the one that the record keeps; it is owned by the price program, 304 bytes long, names the coin of the curve, and `Policy.recordDiff` accepts its bytes. A market start reads the price account at the address that the curve record names. That the account keeps its sources is `names_stay`, about a live account of a history that the price program of the same deployment reached ([price program](sources/price/README.md#proved)) |
 | `reopen_keeps` | An accepted `Reopen` reads no price account and leaves bytes 240 to 687 of the curve account as they were, the price account of the record among them |
 | `accepted_in_use`, `record_in_place` | Every other accepted instruction of the Curve was given an account of that program with the length and mark of a record, whose key is an address of the offer and epoch that the record names. If an accepted `openCurve` of the same program was given an account with this key, the record names the offer and epoch of that opening, so its offer is the digest of the coin and terms that were signed then, and the key is their canonical address (`record_in_place`), under the assumption about addresses below |
@@ -239,6 +239,7 @@ are in [its description](sources/matcher/README.md#proofs-proofs).
 | `release_versions` | An accepted `AssertReleaseV1` was asked for the interface and the evidence schema that this Verifier knows |
 | `terminal_ok`, `assert_resolved_reads`, `resolved_on_chain` | **When a market has ended** (`Ended`). An accepted `AssertResolvedV1` writes nothing and found the release as a record of the Register that names this Verifier, the pool as one of this release's Wrapper that names this release and this market, and in the market's own record the state of an ended market, with the number that the pool holds |
 | `finalize_checked`, `shares_final`, `money_final`, `finalize_from_loader` | **What the Curve finds before it finalizes** (`Final`), before it calls another program: the phase is the handover's; release, pool, receiver, vault, snapshot, share mint, escrow and Verifier are the ones that curve and release name; the share mint counts the recorded supply, only the pool can mint, and nobody can freeze; the escrow holds what the handover recorded, the vault has grown by capital and buffer, and the receiver of the reserve holds no lamports |
+| `finalize_copies_checked` | What `finalize` copies into the Register record comes from a market and a portfolio that the program of the release's DEX holds, each with the length and mark of its kind, and the price unit of the data is the one that the price account names |
 | `Loader.Register.operator_from_loader`, `operator_ok` | **Only the operator governs.** An accepted `ProposeOperator`, `CancelOperator`, `ActivateRelease` or `CancelRelease` was signed by account 0, which the config, a record of this program, names as the operator |
 | `Loader.Register.proposal_from_loader`, `propose_window` | A proposed operator is neither the zero key nor the present one, and has at most `OPERATOR_PROPOSAL_MAX_SECONDS` after the clock's time to accept |
 | `Loader.Register.successor_from_loader`, `proposal_ok`, `programs_ok`, `frozen_ok` | **What a release may be made of** (`Successor`). An accepted `ProposeRelease` was signed by the operator while no release was pending. Wrapper, Verifier, feed program and every component are programs of the upgradeable loader whose code account names no upgrade authority; the Wrapper is neither the Register nor the Curve; and the vault is an initialized, unfrozen token account of the quote mint. That such a program can no longer change is the loader's rule, and so is what the mark for executable accounts means (below) |
@@ -1074,7 +1075,7 @@ the choices and stops. A market command with `--send` requires `--market` or a c
 ```json
   "epoch": 0,
   "terms": {"target": "500000000", "curveFee": 95, "tradingFee": 25, "leverage": 3,
-            "priceAccount": "<the address of the price account>"}
+            "priceAccount": "<the address of the price account>", "kind": 0}
 ```
 
 `marketsOf(site, node)` in `client/markets.mjs` returns the same report as the CLI. `curvesOf` of `client/curve-accounts.mjs`
@@ -1342,8 +1343,8 @@ own file in `protocol/devnet/releases` (put them in `new.json`); none is publish
 
 ## An offer: a coin with its terms
 
-Whoever opens a curve chooses five terms, once: the target, the curve fee, the trading fee, the leverage of the market and
-its price account. Together with the coin they
+Whoever opens a curve chooses six terms, once: the target, the curve fee, the trading fee, the leverage of the market, its
+price account and the kind. Together with the coin they
 are the **offer**, and the offer is part of every address of the curve. So a coin can have several markets beside each other,
 one for each set of terms, and nobody's key sets or changes terms: the Register has no instruction for them any more.
 
@@ -1354,9 +1355,10 @@ one for each set of terms, and nobody's key sets or changes terms: the Register 
 | trading fee | 10 to 1,000 basis points |
 | leverage | 2 (margins of 50 and 25 percent) or 3 (33.34 and 16.67 percent) |
 | price account | the address of a finished record of the price program that prices the coin |
+| kind | 0, a bonding curve: shares are sold along the price path. 1, a fair launch: every share at one price until the start |
 
     offer = SHA-256("PUOFFER2" | coin, 32 bytes | target, u64 | curve fee, u16 | trading fee, u16 | leverage, u8
-                    | price account, 32 bytes)                                                 85 bytes, little-endian
+                    | price account, 32 bytes | kind, u8)                                     86 bytes, little-endian
 
 | Address | Program | Seeds |
 | --- | --- | --- |
@@ -1392,13 +1394,28 @@ The reserve escrow holds the reserve. The fee escrow holds five counters. A dona
 | Counter | Whose it is, and where it goes |
 | --- | --- |
 | buffer | the market's. A purchase fills it first, up to 80 basis points of the reserve. The handover pays it out |
-| pot | the holders'. A buyer pays an entry into it, a seller takes a part along. At most a fifth of the curve's opening price for each issued share |
+| pot | the holders'. A buyer pays an entry into it, a seller takes a part along. At most a fifth of the curve's opening price for each issued share, and nothing in a fair launch |
 | pool part | the pool's: what the pot could not hold. The handover pays it out |
 | protocol | the protocol's fifth of the fees that the buffer leaves. A sweep pays it out |
 | ownerless | nobody's: the reserve and the pot of a curve whose shares were all burned outside. A sweep pays it out |
 
-`S` is the number of shares that the curve has issued and not taken back, `4,000 * target - virtual shares`. Burns outside the
+`S` is the number of shares that the curve has issued and not taken back, `2,000 * target - virtual shares`. Burns outside the
 Curve do not change it, so a burned share's part of the pot stays with the rest.
+
+A curve opens with a virtual quote of 9 targets and a virtual supply of 2,000 shares for each base unit of the target, so its
+price path sells 200 shares for each of them up to the target, as a fair launch does. This is the figure without rounding: each
+purchase is rounded down, so a curve that several purchases filled has issued a little less (two equal purchases at a target of
+2 USDC give 399,999,999 shares, not 400,000,000). At purchases of a few base units the rounding can also cost one base unit
+(0.000001 USDC) at a sale.
+
+**A fair launch** (kind 1) sells 200 shares for each base unit of the net amount and pays `shares / 200` back for a sale,
+so equal money always buys equal shares. The pot stays empty and there is no entry: what a purchase or a sale leaves for
+holders goes to the pool part, and a seller takes no part of the collected fees. A holder can leave until the curve is full
+for the first time, and gets the money back less the fee. Then nobody sells: the curve is frozen until the start. If the
+start does not happen, anyone can reopen the curve after 600 seconds. Sales are possible again from then on, and a curve
+that is filled after that does not freeze again: it stays open, also while it is full, until somebody starts the market. At the start the fees add at most the curve fee rate of the target to the capital; the buffer
+receiver gets the rest. The limit acts at the start only: until then the part of the pool counts all of it, also what is
+above, and the protocol takes its fifth of every fee that the buffer leaves. The points below that speak of the pot and of the price path are about kind 0.
 
 - **Purchase**, opcode 2. The curve takes the signed net amount, cut to what it still needs. The fee is the curve fee on it,
   rounded up. The entry is `pot * shares / S`, rounded up, and zero without holders: new shares do not thin out the part of
@@ -1415,11 +1432,12 @@ Curve do not change it, so a burned share's part of the pot stays with the rest.
 - **Sweep**, opcode 12, sent by anyone: the protocol's fifth, ownerless money and donations go to the treasury. Buffer, pot,
   pool part and reserve stay.
 - **Handover**, called by the Wrapper: refused with fewer shares in circulation than the target has USDC base units (1122).
-  The capital is the reserve with pot and pool part, but at most the supply: a share's smallest unit starts with at most one base
+  The capital is the reserve with pot and pool part, of a fair launch at most the curve fee rate of the target of
+  them, and in all at most the supply: a share's smallest unit starts with at most one base
   unit of USDC in the capital. The market's buffer gets the rest. **This is no promise about the last sale price.** The curve's
   price rises along the way and the pool pays every share the average, so a sale of a few shares just before the start can bring
   more than their redemption after it: 1 percent of the shares of a 1,000 USDC curve with a fee of 80 basis points, filled by
-  one purchase and reopened, sells for 10.437284 USDC and redeems for 10 USDC (`a_late_sale_can_bring_more_than_a_redemption`).
+  one purchase and reopened, sells for 11.010698 USDC and redeems for 9.98 USDC (`a_late_sale_can_bring_more_than_a_redemption`).
 
 Rounding favours the curve. `client/curve-money.mjs` is the reference model of these rules, `client/curve-quote.mjs` applies
 it to a record of the chain, and a purchase has this data of exactly 35 bytes (1152 otherwise):
@@ -1449,6 +1467,7 @@ order of steps it shows, among others:
 | Theorem | Statement |
 | --- | --- |
 | `th33_fee_escrow_covers_the_counters`, `th33_no_step_makes_or_loses_money` | The fee escrow holds at least its five counters. A purchase, sale, reopening, reset and handover change escrow and counters by the same amount |
+| `fair_no_pot_no_entry`, `fair_equal_money_equal_shares`, `fair_issued_within_reserve`, `fair_fees_in_capital_within_rate`, `kind_never_changes` | A fair launch has no pot and no entry; equal net amounts buy equal shares; at most 200 shares are issued for each base unit of the reserve; at the start the fees add at most the curve fee rate of the target to the capital, which bounds what reaches the capital and not the part of the pool before it; no step changes the kind |
 | `th33_pot_is_capped`, `th27_entry_bound` | The cap of the pot, and the entry of a purchase of `net` base units: at most `ceil(net / 5)` |
 | `th27_round_trip` | A sale of exactly the shares that a purchase has just minted, with no step in between, returns at most what that purchase cost |
 | `th13_buffer_follows_the_reserve`, `th13_buffer_leaves_only_at_an_end` | The buffer is at least 80 basis points of the reserve while the curve trades. It leaves by the handover, and for an overtaken curve by the last sale or the reset |
@@ -1466,7 +1485,8 @@ this line, so that a listing can filter by the coin at byte 16.
 | --- | --- |
 | 8 to 11 | phase, bump, reopened, overtaken (one byte each) |
 | 12 | epoch (`u16`) |
-| 14, 15 | reserved, zero |
+| 14 | kind: 0 bonding curve, 1 fair launch (one byte) |
+| 15 | reserved, zero |
 | 16, 48, 80, 112, 144 | coin, share mint, escrow, fee escrow, payer of the opening (keys) |
 | 176, 208, 216 | **target, curve fee, trading fee** as signed at the opening |
 | 184, 192, 200 | virtual quote, virtual shares, reserve |
@@ -1549,7 +1569,7 @@ market. New:
 
 ### What an opening signs
 
-`Curve.Open`, opcode 0, carries the five terms that its sender chose.
+`Curve.Open`, opcode 0, carries the six terms that its sender chose.
 
 | Bytes | Value |
 | --- | --- |
@@ -1564,8 +1584,9 @@ market. New:
 | 69 to 70 | trading fee in basis points, `u16` |
 | 71 | leverage of the market, 2 or 3 |
 | 72 to 103 | price account of the market |
+| 104 | kind, 0 or 1 |
 
-Numbers are little-endian. The data have exactly 104 bytes, any other length is refused (1152). The fourteen accounts are
+Numbers are little-endian. The data have exactly 105 bytes, any other length is refused (1152). The fourteen accounts are
 the thirteen of Generation 3 and, read-only at index 13, the price account; the slot is that of the offer. The Curve checks the ranges (1165), computes the offer and compares
 the curve's address with it (1191), and only then creates accounts. `open` of `client/instructions/curve.mjs` takes the coin
 and the terms and derives every address from them. For the review before signing, `client/summary.mjs` reads the terms out
