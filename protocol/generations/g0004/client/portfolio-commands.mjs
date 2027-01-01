@@ -148,12 +148,14 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
       throw refusal(`your price limit of ${limit} refuses this close: the pool ${buys ? 'asks more' : 'pays less'} now. `
         + 'Nothing is sent and the limit stays as you named it: name another --limit, or wait');
     }
+    // No smaller transaction helps where the refusal lasts.
+    if (!old && line.lasts?.(tried.code, state)) throw refusal(line.declines(tried.code, state));
     if (tried.oversized) {
       throw refusal(`this close does not fit in one transaction with ${sourceless ? 'the price steps' : 'the new look of the pool price'}: `
         + 'name a lookup table of this market (`lookup-table` makes one, "lookupTable" in the configuration)'
         + (parts.length > 1 ? `, or close no more than ${parts[0]} contracts (--amount)` : ''));
     }
-    const declined = old ?? line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`;
+    const declined = old ?? line.declines(tried.code, state) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`;
     throw forNow(sourceless ? `no new look of the pool price can be taken now, and without one: ${declined}` : declined,
       parts.length > 1 ? {takes: parts[0]} : undefined);
   }

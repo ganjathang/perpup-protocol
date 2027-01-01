@@ -20,6 +20,9 @@ import {releasedAfter, releasedFill} from './released-fill.mjs';
 const STALE_FEED = 300;
 /** The matcher's refusal of a fill that reduces the pool behind a look of an earlier slot. */
 const LOOK_NEEDED = 1702;
+/** The matcher's refusals of a fill that adds to the pool's position: at an old price, and outside the market's band. */
+const OLD_PRICE = 106;
+const OUTSIDE_BAND = 130;
 const byNumber = legs => [...legs].sort((a, b) => (a.number < b.number ? -1 : 1));
 const readonly = pubkey => ({pubkey, isSigner: false, isWritable: false});
 
@@ -69,8 +72,23 @@ export const CURRENT = {
   /** Whether part of this order adds to the pool's position. */
   adds: (theirs, {buys, quantity}) => quantity > reducible(theirs, buys),
   /** A refusal whose words say more than its code. */
-  declines: code => (code === LOOK_NEEDED ? 'the pool takes this close only with a new look of the pool price in the same '
-    + 'transaction, or more than 150 slots after the last look: send it again' : null),
+  declines: (code, market) => {
+    if (code === LOOK_NEEDED) {
+      return 'the pool takes this close only with a new look of the pool price in the same transaction, or more than 150 slots '
+        + 'after the last look: send it again';
+    }
+    if (code === OLD_PRICE) {
+      return market?.state === 'windDown'
+        ? 'the market is winding down and the pool takes no close that adds to its position: use `clear`, which closes the '
+          + 'position without the pool'
+        : 'the market has no current price, and until it has one the pool takes no close that adds to its position: send it '
+          + 'again after a new price';
+    }
+    return code === OUTSIDE_BAND ? 'the market price is too far from the pool price for a close that adds to the pool\'s '
+      + 'position: send it again once the market price has caught up' : null;
+  },
+  /** Whether waiting does not help against this refusal. */
+  lasts: (code, market) => code === OLD_PRICE && market?.state === 'windDown',
   /** What a full fill leaves, known before the trade. The pool of this line says itself what it cannot take. */
   plan(node, pool, {state, before, theirs, order}) {
     const expected = afterFills(state, before, theirs, order, this.fills(theirs, order));

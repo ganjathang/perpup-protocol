@@ -20,6 +20,7 @@ import {DLMM_PROGRAM, VENUE, binArrayAddress} from './instructions/price.mjs';
 import {UNITS, computeLimit, fits, priorityFee} from './packet.mjs';
 import {holdings} from './holdings.mjs';
 import {marketsOf, selectMarket} from './markets.mjs';
+import {LAYOUTS, STATUS} from './core-accounts.mjs';
 import {Incomplete} from './reads.mjs';
 import {describe} from './summary.mjs';
 
@@ -1758,6 +1759,22 @@ test('a close carries the new look of its price in every form it takes, through 
   assert.ok(tabled.carries(built), 'the look goes with the close');
   assert.equal(built.tables?.length, 1);
   assert.ok(!built.summary.some(line => line.binds), 'the table comes before the assertions are given up');
+});
+
+test('a close that the pool does not take at its price says why and what helps', async () => {
+  const refused = async (code, {ending = false} = {}) => {
+    const made = closing({positions: 1});
+    if (ending) made.accounts.get(made.selected.market).data[LAYOUTS.market.status[1]] = STATUS.windDown;
+    const {simulate} = made.node;
+    made.node.simulate = (instructions, ...rest) => (instructions.some(ix => ix.programId === SITE.core && ix.data[0] === 23)
+      ? {code, accounts: []} : simulate(instructions, ...rest));
+    // a refusal that passes is told beside the price steps alone
+    return made.close(COIN).then(built => built.closesNothing, error => error.message);
+  };
+  assert.match(await refused(106), /no current price.*send it again after a new price/);
+  // one that lasts builds nothing
+  assert.match(await refused(106, {ending: true}), /^the market is winding down.*use `clear`/);
+  assert.match(await refused(130), /too far from the pool price.*caught up/);
 });
 
 test('another market\'s look and a table that is not in use never cost the close its own look', async () => {
