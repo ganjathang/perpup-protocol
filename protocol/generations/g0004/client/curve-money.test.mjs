@@ -7,7 +7,7 @@ import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {STEPS, U64_MAX, fullBuffer, issued, newCurve, potCap, purchase, sale} from './curve-money.mjs';
 import {replay, text, vectors} from './curve-money-vectors.mjs';
-import {USDC} from './offer.mjs';
+import {KINDS, USDC} from './offer.mjs';
 import {purchaseData} from './purchase.mjs';
 
 const {curves, purchase: packet, offers} = vectors();
@@ -24,8 +24,8 @@ test('every vector replays to itself, also through the command line', () => {
 });
 
 test('every target and fee fills, hands over and pays the protocol', () => {
-  const lives = curves.filter(c => c.name.startsWith('life'));
-  assert.equal(lives.length, 15);
+  const lives = curves.filter(c => c.name.includes('life'));
+  assert.equal(lives.length, 15 + 8);
   for (const c of lives) {
     assert.equal(c.steps.filter(s => s.step === 'handover' && s.result.ok).length, 1, c.name);
     const end = c.steps.at(-1).state;
@@ -34,7 +34,7 @@ test('every target and fee fills, hands over and pays the protocol', () => {
 });
 
 test('a full curve holds its whole buffer, also at the lowest fee and after the last capped purchase', () => {
-  for (const c of curves.filter(c => c.name.startsWith('life'))) {
+  for (const c of curves.filter(c => c.name.includes('life'))) {
     for (const {state} of c.steps) if (state.reserve === state.target) assert.equal(state.buffer, fullBuffer(state), c.name);
   }
 });
@@ -80,6 +80,30 @@ test('the handover gives the LPs\' part to the capital up to the shares above th
   assert.deepEqual(refusals('graduation refused below the target in shares'), ['handover:notFull', 'handover:supplyBelowTarget']);
 });
 
+test('a fair launch starts with its pool part up to the fee rate of the target and not one unit more', () => {
+  for (const [name, pool, capital, toBuffer] of [['one unit below the limit', 15_999n, 2_015_999n, 16_000n],
+    ['at the limit', 16_000n, 2_016_000n, 16_000n], ['one unit above the limit', 16_001n, 2_016_000n, 16_001n]]) {
+    const all = byName(`fair launch: pool part ${name}`).steps;
+    const at = all.findIndex(s => s.step === 'handover');
+    const {ok, capital: paid, toBuffer: kept} = all[at].result;
+    assert.deepEqual([ok, all[at - 1].state.pool, paid, kept], [true, pool, capital, toBuffer], name);
+  }
+});
+
+test('the limit on the fees in the capital changes nothing before the start', () => {
+  for (const [name, pool] of [['passed one unit below', 15_999n], ['met', 16_000n], ['passed one unit above', 16_001n]]) {
+    const all = byName(`fair launch: trades after the pool part ${name} the limit`).steps;
+    const first = all.findIndex(s => s.step === 'purchase' && s.args.net === 1_500_000n);
+    assert.equal(all[first - 1].state.pool, pool, name);
+    const at = all.findIndex(s => s.step === 'handover');
+    const before = all[at - 1].state;
+    const fees = all.slice(0, at).reduce((sum, s) => sum + (s.result.fee ?? 0n), 0n);
+    assert.equal(before.protocol * 5n + before.carry, fees - before.buffer, `${name}: a fifth of all that the buffer left`);
+    assert.ok(before.pool > 16_000n, name);
+    assert.deepEqual([all[at].result.capital, all[at].result.toBuffer], [before.target + 16_000n, before.buffer + before.pool - 16_000n], name);
+  }
+});
+
 test('refusals of the remaining steps', () => {
   const s = newCurve({target: 100n * USDC, curveFee: 100n});
   const buy = (state, extra) => purchase(state, {net: USDC, maxSpend: U64_MAX, minShares: 0n, epoch: 0n, release: 1n, ...extra});
@@ -111,7 +135,7 @@ test('a sale just before the start can bring more than the same shares have in t
   const full = STEPS.reopen(purchase(s, {net: s.target, maxSpend: U64_MAX, minShares: 0n, epoch: 0n, release: 1n}).state).state;
   const shares = full.supply / 100n;
   const {out, fee, part, total} = sale(full, {shares, minTotal: 0n, acceptZero: false});
-  assert.deepEqual({out, fee, part, total}, {out: 10_520_778n, fee: 84_167n, part: 673n, total: 10_437_284n});
+  assert.deepEqual({out, fee, part, total}, {out: 11_098_779n, fee: 88_791n, part: 710n, total: 11_010_698n});
   assert.equal(shares * STEPS.handover(full).capital / full.supply, 10_000_000n);
 });
 
@@ -171,7 +195,9 @@ test('random lives keep the invariants after every step', () => {
   const tally = {};
   for (let life = 0; life < 20_000; life += 1) {
     const target = r.pick([2n, 7n, 10_000n, 1_000_000n]) * USDC;
-    let s = newCurve({target, curveFee: r.pick([80n, 81n, 100n, 1_000n, 9_999n, 80n + r.below(9_920n)]), capBps: r.pick([2_000n, 2_000n, 500n, 10_000n])});
+    const fair = life % 2 === 1;
+    let s = newCurve({target, curveFee: r.pick([80n, 81n, 100n, 1_000n, 9_999n, 80n + r.below(9_920n)]), capBps: r.pick([2_000n, 2_000n, 500n, 10_000n]),
+      kind: fair ? KINDS.fair : KINDS.curve});
     let sent = {reserve: 0n, fees: 0n}, paid = 0n, received = 0n;
     for (let n = 0; n < 120 && !(s.overtaken && s.supply === 0n && s.reserve === 0n && s.buffer === 0n); n += 1) {
       const kind = r.pick(['purchase', 'purchase', 'purchase', 'purchase', 'sale', 'sale', 'sale', 'sweep', 'reopen', 'reset', 'burn', 'handover',
@@ -190,7 +216,7 @@ test('random lives keep the invariants after every step', () => {
       // The seller is paid from the pot with the sale's fee in it, before any cap.
       if (kind === 'sale') {
         const pot = s.pot + result.fee - (s.carry + result.fee) / 5n;
-        assert.equal(result.part, args.shares === s.supply ? pot : pot * args.shares / issued(s));
+        assert.equal(result.part, fair ? 0n : args.shares === s.supply ? pot : pot * args.shares / issued(s));
       }
       tally[kind] = (tally[kind] ?? 0) + 1;
       const next = result.state;
@@ -207,9 +233,14 @@ test('random lives keep the invariants after every step', () => {
       if (['sale', 'sweep', 'handover'].includes(kind)) paid += result.total;
       s = next;
       holds(s, sent, paid, received);
+      if (fair) {
+        assert.equal(s.pot, 0n, 'a fair launch has no pot');
+        if (s.phase !== 'graduated') assert.ok(issued(s) <= 200n * s.reserve, 'issued above the reserve');
+      }
+      if (kind === 'handover') tally[fair ? 'fair handover' : 'curve handover'] = (tally[fair ? 'fair handover' : 'curve handover'] ?? 0) + 1;
     }
   }
-  for (const kind of Object.keys(STEPS)) assert.ok(tally[kind] > 50, `${kind} ran ${tally[kind]} times`);
+  for (const kind of [...Object.keys(STEPS), 'fair handover', 'curve handover']) assert.ok(tally[kind] > 50, `${kind} ran ${tally[kind]} times`);
 });
 
 test('a sale pays the seller from the whole pot; the cap applies after the shares have left', () => {

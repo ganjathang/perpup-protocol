@@ -81,6 +81,13 @@ abbrev errSource : UInt64 := 1183
 /-- Of the price program's record: its length and where it names the coin that it prices. -/
 abbrev sourceSize : UInt64 := 304
 abbrev sourceCoin : UInt64 := 41
+/-- Where the price program's record names the unit of its price. -/
+abbrev sourceUnit : UInt64 := 232
+/-- Of Core's market and portfolio accounts: length and first four bytes. -/
+abbrev coreMarketSize : UInt64 := 456
+abbrev coreMarketMagic : UInt32 := 0x50544b4d -- "MKTP"
+abbrev corePortfolioSize : UInt64 := 904
+abbrev corePortfolioMagic : UInt32 := 0x4f4c4650 -- "PFLO"
 abbrev errLedger : UInt64 := 1189
 abbrev errOverflow : UInt64 := 1190
 abbrev errCurve : UInt64 := 1191
@@ -89,6 +96,8 @@ abbrev errResetSupply : UInt64 := 1193
 abbrev errForbiddenMint : UInt64 := 1194
 abbrev errUnfunded : UInt64 := 1197
 abbrev errOvertaken : UInt64 := 1198
+/-- The market or portfolio account of a finalisation is not Core's. -/
+abbrev errFinalMarket : UInt64 := 1195
 /-! 1158, 1170 and 1199 are retired and not used again. -/
 
 /-! ### Compiled constants (2.1) -/
@@ -104,8 +113,13 @@ abbrev QUOTE_UNIT : UInt64 := 1000000
 abbrev TARGET_MIN : UInt64 := 2000000
 abbrev TARGET_MAX : UInt64 := 1000000000000
 abbrev BUFFER_SEED_BPS : UInt64 := 80
-abbrev VIRTUAL_QUOTE_MULT : UInt64 := 19
-abbrev VIRTUAL_SHARES_MULT : UInt64 := 4000
+abbrev VIRTUAL_QUOTE_MULT : UInt64 := 9
+abbrev VIRTUAL_SHARES_MULT : UInt64 := 2000
+/-- The kinds of a curve, chosen by the opener: a bonding curve, or a fair launch at one price, with neither pot nor entry. -/
+abbrev kindCurve : UInt8 := 0
+abbrev kindFair : UInt8 := 1
+/-- The shares that a fair launch mints for one atom. -/
+abbrev FAIR_SHARES : UInt64 := 200
 /-- The protocol gets one part in this many of a fee that the buffer leaves. -/
 abbrev PROTOCOL_PARTS : UInt64 := 5
 /-- Most of the opening price that the pot may hold per issued share. It bounds what an entry adds to a purchase. -/
@@ -131,7 +145,7 @@ abbrev feeEscrowTag : UInt32 := 0x63736566    -- "fesc"
 abbrev offerDomain : UInt64 := 0x32524546464f5550 -- "PUOFFER2"
 abbrev evidenceDomain : UInt64 := 0x3230305645475550 -- "PUGEV002"
 
-/-! ### The curve record. `offer` is the digest of the coin and the five terms, which stand here in clear, and with `epoch`
+/-! ### The curve record. `offer` is the digest of the coin and the six terms, which stand here in clear, and with `epoch`
     it gives the address.
 
     The fee escrow owes `buffer + pot + poolPart + protocol + ownerlessHeld`; `carry` counts fifths of a
@@ -149,6 +163,7 @@ namespace Crv
   abbrev reopened          : UInt64 := 10
   abbrev overtaken         : UInt64 := 11
   abbrev epoch             : UInt64 := 12
+  abbrev kind              : UInt64 := 14
   abbrev mint              : UInt64 := 16
   abbrev shareMint         : UInt64 := 48
   abbrev escrow            : UInt64 := 80

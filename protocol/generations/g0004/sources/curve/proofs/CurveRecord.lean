@@ -120,22 +120,48 @@ theorem issued_ok {x v : UInt64} {s t : SvmState} (h : issued (x + 88) s = .ok v
   steps [issued] at h
   exact h
 
-/-- The most the pot may hold for these shares: 2,000 of 10,000 parts of the opening price, 19 to 4,000. -/
-def capOf (shares : UInt64) : Nat := shares.toNat * (19 * 2000) / (4000 * 10000)
+/-- The most the pot may hold for these shares: 2,000 of 10,000 parts of the opening price, 9 to 2,000. -/
+def capOf (shares : UInt64) : Nat := shares.toNat * (9 * 2000) / (2000 * 10000)
+
+/-- The record is that of a fair launch. -/
+def Fair (s : SvmState) (x : UInt64) : Prop := s.readU8 (x + 88 + Crv.kind) = kindFair
+
+instance (s : SvmState) (x : UInt64) : Decidable (Fair s x) := inferInstanceAs (Decidable (_ = _))
+
+/-- The most that the pot of this record may hold: nothing in a fair launch. -/
+def limitOf (s : SvmState) (x : UInt64) : Nat := if Fair s x then 0 else capOf (issuedOf s x)
+
+theorem limit_le (s : SvmState) (x : UInt64) : limitOf s x ≤ capOf (issuedOf s x) := by
+  unfold limitOf; split <;> omega
+
+theorem limit_ok {x v : UInt64} {s t : SvmState} (h : potLimit (x + 88) s = .ok v t) : v.toNat = limitOf s x ∧ t = s := by
+  unfold potLimit at h
+  obtain ⟨k, _, h1, k1⟩ := bind_ok.mp h
+  obtain ⟨rfl, q⟩ := load8_ok.mp h1
+  obtain rfl := q.symm
+  unfold limitOf
+  split at k1
+  · rename_i z
+    have z := eq_of_beq z
+    obtain ⟨rfl, rfl⟩ := pure_ok.mp k1
+    exact ⟨by rw [ite_eq_left (show Fair t x from z)]; rfl, rfl⟩
+  · rename_i z
+    have z : s.readU8 (x + 88 + Crv.kind) ≠ kindFair := fun e => z (by rw [e]; exact beq_self_eq_true _)
+    obtain ⟨n, _, h2, k2⟩ := bind_ok.mp k1
+    obtain ⟨rfl, q⟩ := issued_ok h2
+    obtain rfl := q.symm
+    obtain ⟨-, hc, q⟩ := (mulDiv64_ok_iff ..).mp k2
+    exact ⟨by rw [ite_eq_right (show ¬Fair s x from z)]; exact hc, q⟩
 
 /-- The excess over the cap goes to the part of the pool; together they stay the same. -/
 theorem pot_capped {x : UInt64} {u : Unit} {s t : SvmState} (a : Account x) (h : capPot (x + 88) s = .ok u t) :
-    at_ t x Crv.pot = min (at_ s x Crv.pot) (capOf (issuedOf s x)) ∧
-    at_ t x Crv.poolPart = at_ s x Crv.poolPart + (at_ s x Crv.pot - capOf (issuedOf s x)) ∧
+    at_ t x Crv.pot = min (at_ s x Crv.pot) (limitOf s x) ∧
+    at_ t x Crv.poolPart = at_ s x Crv.poolPart + (at_ s x Crv.pot - limitOf s x) ∧
     Wrote (x.toNat + 88 + 608) 32 s t := by
   unfold capPot at h
-  obtain ⟨v, _, h1, k1⟩ := bind_ok.mp h
-  obtain ⟨rfl, q⟩ := issued_ok h1
+  obtain ⟨cap, _, h2, k2⟩ := bind_ok.mp h
+  obtain ⟨hc, q⟩ := limit_ok h2
   obtain rfl := q.symm
-  obtain ⟨cap, _, h2, k2⟩ := bind_ok.mp k1
-  obtain ⟨-, hc, q⟩ := (mulDiv64_ok_iff ..).mp h2
-  obtain rfl := q.symm
-  have hc : cap.toNat = capOf (issuedOf s x) := hc
   obtain ⟨pot, _, h3, k3⟩ := bind_ok.mp k2
   obtain ⟨rfl, q⟩ := load64_ok.mp h3
   obtain rfl := q.symm
@@ -170,16 +196,13 @@ theorem pot_capped_owed {x : UInt64} {u : Unit} {s t : SvmState} (a : Account x)
   have rest : at_ t x Crv.protocol = at_ s x Crv.protocol ∧ at_ t x Crv.carry = at_ s x Crv.carry := by
     clear h1 h2 w o
     unfold capPot at h
-    obtain ⟨v, _, h1, k1⟩ := bind_ok.mp h
-    obtain ⟨rfl, q⟩ := issued_ok h1
-    obtain rfl := q.symm
-    obtain ⟨cap, _, h2, k2⟩ := bind_ok.mp k1
-    obtain ⟨-, -, q⟩ := (mulDiv64_ok_iff ..).mp h2
+    obtain ⟨cap, _, h2, k2⟩ := bind_ok.mp h
+    obtain ⟨-, q⟩ := limit_ok h2
     obtain rfl := q.symm
     obtain ⟨pot, _, h3, k3⟩ := bind_ok.mp k2
     obtain ⟨rfl, q⟩ := load64_ok.mp h3
     obtain rfl := q.symm
-    clear h h1 h2 h3 k1 k2
+    clear h h2 h3 k2
     unfold at_
     split at k3
     · steps [credit, Curve.add] at k3
@@ -293,7 +316,7 @@ theorem fee_bought {x entry fee : UInt64} {u : Unit} {s t : SvmState} (a : Accou
   refine ⟨?_, by omega, ?_, ?_, by unfold Remainder; rw [c5]; exact r4, o5.2.2.1.trans (k4.2.2.1.trans f3.2.2.2.2.2)⟩
   · unfold owed kept at *; omega
   · rw [o5.1, k4.1, b3, hv]; rfl
-  · rw [p5, o5.2.2.2]; exact Nat.min_le_right _ _
+  · rw [p5, o5.2.2.2]; exact Nat.le_trans (Nat.min_le_right _ _) (limit_le _ _)
 
 theorem fee_bought_reserve {x entry fee : UInt64} {u : Unit} {s t : SvmState} (a : Account x)
     (h : buyFee (x + 88) entry fee s = .ok u t) : t.readU64 (x + 88 + Crv.reserve) = s.readU64 (x + 88 + Crv.reserve) := by
@@ -316,13 +339,26 @@ theorem fee_bought_reserve {x entry fee : UInt64} {u : Unit} {s t : SvmState} (a
 def partAmount (pot shares outstanding out : UInt64) : UInt64 :=
   if shares = outstanding then pot else UInt64.ofNat (pot.toNat * shares.toNat / out.toNat)
 
-/-- The seller's part leaves the pot, and nothing else changes. -/
+/-- The seller's part leaves the pot, and nothing else changes. A fair launch has no part and writes nothing. -/
 theorem part_taken {x shares outstanding v : UInt64} {s t : SvmState} (h : takePart (x + 88) shares outstanding s = .ok v t) :
+    (Fair s x → v = 0 ∧ t = s) ∧ (¬Fair s x →
     v = partAmount (s.readU64 (x + 88 + Crv.pot)) shares outstanding (issuedOf s x) ∧
     t = s.writeU64 (x + 88 + Crv.pot) (s.readU64 (x + 88 + Crv.pot) - v) ∧
-    (shares ≠ outstanding → v.toNat = at_ s x Crv.pot * shares.toNat / (issuedOf s x).toNat) := by
+    (shares ≠ outstanding → v.toNat = at_ s x Crv.pot * shares.toNat / (issuedOf s x).toNat)) := by
   unfold takePart at h
-  obtain ⟨pot, _, h1, k1⟩ := bind_ok.mp h
+  obtain ⟨kind, _, h0, k0⟩ := bind_ok.mp h
+  obtain ⟨rfl, q⟩ := load8_ok.mp h0
+  obtain rfl := q.symm
+  unfold Fair
+  split at k0
+  · rename_i z
+    have z := eq_of_beq z
+    obtain ⟨rfl, rfl⟩ := pure_ok.mp k0
+    exact ⟨fun _ => ⟨rfl, rfl⟩, fun n => absurd z n⟩
+  rename_i z
+  have z : s.readU8 (x + 88 + Crv.kind) ≠ kindFair := fun e => z (by rw [e]; exact beq_self_eq_true _)
+  refine ⟨fun f => absurd f z, fun _ => ?_⟩
+  obtain ⟨pot, _, h1, k1⟩ := bind_ok.mp k0
   obtain ⟨rfl, q⟩ := load64_ok.mp h1
   obtain rfl := q.symm
   unfold partAmount
@@ -352,9 +388,12 @@ theorem part_taken {x shares outstanding v : UInt64} {s t : SvmState} (h : takeP
 
 theorem part_taken_owed {x shares outstanding v : UInt64} {s t : SvmState} (a : Account x)
     (h : takePart (x + 88) shares outstanding s = .ok v t) (le : shares.toNat ≤ (issuedOf s x).toNat) :
-    owed t x + v.toNat = owed s x ∧ v.toNat ≤ at_ s x Crv.pot ∧ (shares = outstanding → at_ t x Crv.pot = 0) ∧
-    Wrote (x.toNat + 88 + 608) 32 s t := by
-  obtain ⟨h1, rfl, h2⟩ := part_taken h
+    owed t x + v.toNat = owed s x ∧ v.toNat ≤ at_ s x Crv.pot ∧ Wrote (x.toNat + 88 + 608) 32 s t := by
+  obtain ⟨fair, other⟩ := part_taken h
+  by_cases f : Fair s x
+  · obtain ⟨rfl, rfl⟩ := fair f
+    exact ⟨Nat.add_zero _, Nat.zero_le _, ⟨fun _ _ => rfl, rfl, rfl⟩⟩
+  obtain ⟨h1, rfl, h2⟩ := other f
   have small : v.toNat ≤ at_ s x Crv.pot := by
     by_cases z : shares = outstanding
     · rw [h1]; unfold partAmount; rw [ite_eq_left z]; exact Nat.le_refl _
@@ -363,14 +402,10 @@ theorem part_taken_owed {x shares outstanding v : UInt64} {s t : SvmState} (a : 
       rw [Nat.mul_comm (issuedOf s x).toNat]
       exact Nat.mul_le_mul_left _ le
   have e := sub_ok small
-  refine ⟨?_, small, fun z => ?_, in_record a _ (by decide) (by decide) (by decide)⟩
-  · unfold owed kept at_ at *
-    simp (discharger := decide) only [other_word a, SvmState.readU64_writeU64_same]
-    omega
-  · unfold at_
-    rw [SvmState.readU64_writeU64_same, h1]
-    unfold partAmount
-    rw [ite_eq_left z, UInt64.sub_self]; rfl
+  refine ⟨?_, small, in_record a _ (by decide) (by decide) (by decide)⟩
+  unfold owed kept at_ at *
+  simp (discharger := decide) only [other_word a, SvmState.readU64_writeU64_same]
+  omega
 
 /-! ### The endings -/
 
@@ -569,13 +604,14 @@ structure SaleBooks (s t : SvmState) (x shares supply fee part : UInt64) : Prop 
 theorem sale_books {x shares supply out fee part : UInt64} {u1 u3 u4 : Unit} {s b a1 a2 y z t : SvmState} (a : Account x)
     (e0 : SameBooks s b x) (h1 : shareFee (x + 88) fee b = .ok u1 a1) (h2 : takePart (x + 88) shares supply a1 = .ok part a2)
     (e2 : SameBooks a2 y x) (h3 : sellRecord (x + 88) shares out fee y = .ok u3 z)
-    (h4 : (if (shares == supply) = true then (startCurve (x + 88) >>= fun _ => retire (x + 88)) else capPot (x + 88)) z = .ok u4 t)
+    (h4 : (if (shares == supply) = true then (startCurve (x + 88) >>= fun _ => capPot (x + 88) >>= fun _ => retire (x + 88))
+      else capPot (x + 88)) z = .ok u4 t)
     (r : Remainder s x) (le : shares.toNat ≤ (issuedOf s x).toNat) : SaleBooks s t x shares supply fee part := by
   have rb := e0.counters.remainder r
   have o1 := fee_shared_owed a rb h1
   obtain ⟨-, -, -, -, r1, w1⟩ := fee_shared a rb h1
   have k1 := outside_same a w1
-  obtain ⟨o2, -, p2, w2⟩ := part_taken_owed a h2 (by rw [k1.2.2.2, e0.issued]; exact le)
+  obtain ⟨o2, -, w2⟩ := part_taken_owed a h2 (by rw [k1.2.2.2, e0.issued]; exact le)
   have k2 := outside_same a w2
   have over2 : a2.readU8 (x + 88 + Crv.overtaken) = s.readU8 (x + 88 + Crv.overtaken) := by
     have big := a.2
@@ -583,8 +619,11 @@ theorem sale_books {x shares supply out fee part : UInt64} {u1 u3 u4 : Unit} {s 
     have n : Crv.overtaken.toNat = 11 := rfl
     exact (w2.mem _ (by omega)).trans ((w1.mem _ (by omega)).trans (e0 Crv.overtaken (by decide) (by decide)).2)
   have c2 : a2.readU64 (x + 88 + Crv.carry) = a1.readU64 (x + 88 + Crv.carry) := by
-    obtain ⟨-, rfl, -⟩ := part_taken h2
-    exact other_word a (by decide) (by decide) (by decide)
+    obtain ⟨fair, other⟩ := part_taken h2
+    by_cases f : Fair a1 x
+    · rw [(fair f).2]
+    · rw [(other f).2.1]
+      exact other_word a (by decide) (by decide) (by decide)
   have r2 : Remainder a2 x := by unfold Remainder at_; rw [c2]; exact r1
   obtain ⟨same, -, -, -⟩ := sale_recorded a h3
   have all := e2.counters.trans same
@@ -598,20 +637,36 @@ theorem sale_books {x shares supply out fee part : UInt64} {u1 u3 u4 : Unit} {s 
   split at h4
   · rename_i q
     have q := eq_of_beq q
-    obtain ⟨_, v, h5, h6⟩ := bind_ok.mp h4
-    obtain ⟨sv, -, -⟩ := restart_recorded a h5
+    obtain ⟨_, v, h5, h6'⟩ := bind_ok.mp h4
+    obtain ⟨_, v', hc, h6⟩ := bind_ok.mp h6'
+    obtain ⟨sv, -, iv⟩ := restart_recorded a h5
+    obtain ⟨p7, -, w7⟩ := pot_capped a hc
+    have k7 := outside_same a w7
+    obtain ⟨o7, q7, c7⟩ := pot_capped_owed a hc
     obtain ⟨o6, p6, -, c6, -, n6, -⟩ := buffer_retired a h6
-    have zero : at_ t x Crv.pot = 0 := by
-      rw [p6]; unfold at_; rw [sv.pot, all.pot]; exact p2 q
-    refine ⟨by rw [o6, sv.owed]; exact oz, by unfold Remainder; rw [c6]; exact sv.remainder rz, fun l => ?_, by omega, fun _ => zero⟩
+    have none : limitOf v x = 0 := by
+      have := limit_le v x
+      rw [iv] at this
+      have z : capOf 0 = 0 := by decide
+      omega
+    have zero : at_ t x Crv.pot = 0 := by rw [p6, p7, none]; omega
+    have o7' : CurveRecord.owed v' x = CurveRecord.owed v x := by unfold CurveRecord.owed at *; omega
+    refine ⟨by rw [o6, o7', sv.owed]; exact oz,
+      by unfold Remainder; rw [c6, c7]; exact sv.remainder rz, fun l => ?_, by omega, fun _ => zero⟩
     have l := l.resolve_left fun n => n q
-    rw [n6 (by rw [sv.overtaken, all.overtaken, over2]; exact l)]
-    rw [← bz]; unfold at_; rw [sv.buffer]
+    have over7 : v'.readU8 (x + 88 + Crv.overtaken) = v.readU8 (x + 88 + Crv.overtaken) := by
+      have big := a.2
+      have e := field_at a (o := Crv.overtaken) (by decide)
+      have n : Crv.overtaken.toNat = 11 := rfl
+      exact w7.mem _ (by omega)
+    rw [n6 (by rw [over7, sv.overtaken, all.overtaken, over2]; exact l)]
+    rw [k7.1, ← bz]; unfold at_; rw [sv.buffer]
   · rename_i q
     obtain ⟨p6, -, w6⟩ := pot_capped a h4
     have k6 := outside_same a w6
     obtain ⟨o6, q6, c6⟩ := pot_capped_owed a h4
-    refine ⟨?_, by unfold Remainder; rw [c6]; exact rz, fun _ => k6.1.trans bz, by rw [p6, k6.2.2.2]; exact Nat.min_le_right _ _,
+    refine ⟨?_, by unfold Remainder; rw [c6]; exact rz, fun _ => k6.1.trans bz,
+      by rw [p6, k6.2.2.2]; exact Nat.le_trans (Nat.min_le_right _ _) (limit_le _ _),
       fun e => absurd (by rw [e]; exact beq_self_eq_true _) q⟩
     have k := k6.2.1
     unfold CurveRecord.owed at oz ⊢
@@ -620,16 +675,19 @@ theorem sale_books {x shares supply out fee part : UInt64} {u1 u3 u4 : Unit} {s 
 /-- A sale takes exactly `out` from the recorded reserve. -/
 theorem sale_reserve {x shares supply out fee : UInt64} {u3 u4 : Unit} {y z t : SvmState} (a : Account x)
     (h3 : sellRecord (x + 88) shares out fee y = .ok u3 z)
-    (h4 : (if (shares == supply) = true then (startCurve (x + 88) >>= fun _ => retire (x + 88)) else capPot (x + 88)) z = .ok u4 t)
+    (h4 : (if (shares == supply) = true then (startCurve (x + 88) >>= fun _ => capPot (x + 88) >>= fun _ => retire (x + 88))
+      else capPot (x + 88)) z = .ok u4 t)
     (le : out.toNat ≤ (y.readU64 (x + 88 + Crv.reserve)).toNat) (all : shares = supply → out = y.readU64 (x + 88 + Crv.reserve)) :
     (t.readU64 (x + 88 + Crv.reserve)).toNat + out.toNat = (y.readU64 (x + 88 + Crv.reserve)).toNat := by
   obtain ⟨-, r3, -, -⟩ := sale_recorded a h3
   split at h4
   · rename_i q
-    obtain ⟨_, v, h5, h6⟩ := bind_ok.mp h4
+    obtain ⟨_, v, h5, h6'⟩ := bind_ok.mp h4
+    obtain ⟨_, v', hc, h6⟩ := bind_ok.mp h6'
     obtain ⟨-, r5, -⟩ := restart_recorded a h5
+    obtain ⟨-, -, w7⟩ := pot_capped a hc
     obtain ⟨-, -, -, -, r6, -, -⟩ := buffer_retired a h6
-    rw [r6, r5, all (eq_of_beq q)]
+    rw [r6, (outside_same a w7).2.2.1, r5, all (eq_of_beq q)]
     exact Nat.zero_add _
   · obtain ⟨-, -, w⟩ := pot_capped a h4
     rw [(outside_same a w).2.2.1, r3, sub_ok le]

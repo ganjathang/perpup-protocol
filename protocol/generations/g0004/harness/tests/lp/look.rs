@@ -165,8 +165,10 @@ fn a_pool_without_value_at_the_look_ends_no_share() {
     let (leave, join) = world.two_requests(&p, shares, 10 * USDC);
     let m = world.expected_money(&p).unwrap();
     let most = MARK + part(m.equity() + m.profit, 1_000_000, world.stands_for(&p, p.portfolio));
+    // The farthest look at which the loss, rounded up, still leaves a unit of money.
+    let left = MARK + part(m.equity() + m.profit - 1, 1_000_000, world.stands_for(&p, p.portfolio));
     let mut last = world.clone();
-    last.looks_at(&p, most - 1);
+    last.looks_at(&p, left);
     let told = last.redeems_for(&p, shares);
     assert!(last.money(&p).worth() > 0 && last.ends(&p, "carol", leave) == told);
     world.looks_at(&p, most + 1);

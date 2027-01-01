@@ -32,7 +32,7 @@ const [wallet, priceProgram, price, wrapper, coreProgram, dex, adapterProgram, a
 
 // The longest start of a price account with its opening, with a priority fee, and the same with the mark of the last
 // market, which then goes before them.
-const LONGEST = {opening: 1202, marked: 1372};
+const LONGEST = {opening: 1203, marked: 1373};
 // The places that a pool of each kind takes, `null` for one that is not read. Only the first two kinds are read by the
 // program today; the others state the layout that their readers are to keep.
 const FOUR = ['pool', 'vault a', 'vault b', 'lp mint'];
@@ -133,9 +133,9 @@ test('the start of a price account and the opening fit one transaction for every
   const [register, curve] = [k('register'), k('curve program')];
   const platform = {curve, register, quoteMint, tokenProgram: TOKEN_PROGRAM, priceProgram};
   const opened = open(platform, {coin, epoch: 1, payer: wallet, rentBase: 1n, rentPerByte: 1n, slotFund: 1n,
-    lastInstance: k('last market record'), target: 500_000_000n, curveFee: 95n, tradingFee: 25n, leverage: 3n,
+    lastInstance: k('last market record'), target: 500_000_000n, curveFee: 95n, tradingFee: 25n, leverage: 3n, kind: 0n,
     priceAccount: price, source: sourceRecord(price, coin, priceProgram)});
-  const ended = {offer: offerKey({coin, target: 500_000_000n, curveFee: 95n, tradingFee: 25n, leverage: 3n,
+  const ended = {offer: offerKey({coin, target: 500_000_000n, curveFee: 95n, tradingFee: 25n, leverage: 3n, kind: 0n,
     priceAccount: price}), epoch: 0, verifier: k('verifier'), release: k('release'), market, pool, shareMint};
   const mark = markResolved(register, ended);
   const create = {programId: SYSTEM_PROGRAM, keys: [signer(wallet), signer(price)],

@@ -160,8 +160,8 @@ def pool (n : Numbers) : SvmState :=
   -- the curve record
   let c := base 1 + 88
   let s := account s 1 0 (0, 0, 0, 0) programId curveSize
-  let s := putWords s [(c, curveMagic), (c + Crv.target, target), (c + Crv.virtualQuote, 19 * target + n.reserve),
-    (c + Crv.virtualShares, 4000 * target - n.supply), (c + Crv.reserve, n.reserve), (c + Crv.feeBps, 100),
+  let s := putWords s [(c, curveMagic), (c + Crv.target, target), (c + Crv.virtualQuote, 9 * target + n.reserve),
+    (c + Crv.virtualShares, 2000 * target - n.supply), (c + Crv.reserve, n.reserve), (c + Crv.feeBps, 100),
     (c + Crv.buffer, n.buffer), (c + Crv.frozenAt, n.frozenAt),
     (c + Crv.pot, n.pot), (c + Crv.poolPart, n.poolPart), (c + Crv.protocol, n.protocol), (c + Crv.ownerlessHeld, n.ownerless)]
   let s := ((s.writeU8 (c + Crv.phase) n.phase).writeU8 (c + Crv.overtaken) n.overtaken).writeU8 (c + Crv.bump) curveBump
@@ -447,11 +447,12 @@ def sold : UInt64 := 10000000000
 def filled : Numbers := { fees := 900000, buffer := 300000, pot := 500000, poolPart := 60000, protocol := 40000 }
 def selling : SvmState := withData (world filled trade) 3 [(data + 1, sold), (data + 9, 0)]
 def saleTakes : UInt64 :=
-  saleOut sold (selling.readU64 (base 2 + 88 + Mint.supply)) (selling.readU64 (c + Crv.reserve))
+  saleOut (selling.readU8 (c + Crv.kind)) sold (selling.readU64 (base 2 + 88 + Mint.supply)) (selling.readU64 (c + Crv.reserve))
     (selling.readU64 (c + Crv.virtualQuote)) (selling.readU64 (c + Crv.virtualShares))
 def saleCharge : UInt64 := saleFee saleTakes 100
 def salePart : UInt64 :=
-  CurveRecord.partAmount (CurveRecord.potAfter selling (base 1) saleCharge) sold filled.supply (CurveRecord.issuedOf selling (base 1))
+  if CurveRecord.Fair selling (base 1) then 0 else
+    CurveRecord.partAmount (CurveRecord.potAfter selling (base 1) saleCharge) sold filled.supply (CurveRecord.issuedOf selling (base 1))
 
 /-- The premises of `sell_pays` hold in `selling`. -/
 theorem selling_met : Input selling arr 9 ∧ Near selling data ∧ 4096 ≤ selling.stackSp.toNat ∧ selling.stackSp.toNat < ACC_MEM_LO.toNat ∧
@@ -511,7 +512,7 @@ def sellWith (recorded : UInt64 → UInt64 → UInt64) (paid : UInt64 → UInt64
 def buying : SvmState := withData (world filled trade) 2 [(data + 1, 10000000), (data + 9, 10200000), (data + 17, 1), (data + 25, 0), (data + 27, 0)]
 def boughtNet : UInt64 := 10000000
 def boughtFee : UInt64 := 100000
-def bought : UInt64 := UInt64.ofNat (boughtNet.toNat * (4000 * target - filled.supply).toNat / (19 * target + filled.reserve + boughtNet).toNat)
+def bought : UInt64 := UInt64.ofNat (boughtNet.toNat * (2000 * target - filled.supply).toNat / (9 * target + filled.reserve + boughtNet).toNat)
 def boughtEntry : UInt64 := CurveRecord.entryAmount buying (base 1) bought
 
 /-- The premises of `buy_pays` hold in `buying`. -/

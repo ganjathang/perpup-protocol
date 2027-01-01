@@ -3,14 +3,16 @@
 
 // Reference model of the curve's money. Every step takes a state and returns a new one, or a refusal by name.
 // Amounts are BigInt base units.
-import {checkTerm} from './offer.mjs';
+import {KINDS, checkTerm} from './offer.mjs';
 
 const BPS = 10_000n;
 export const BUFFER_BPS = 80n;
 /** Most of the curve's opening price that the pot may hold per issued share. It bounds what an entry adds to a purchase. */
 export const POT_CAP_BPS = 2_000n;
 export const U64_MAX = (1n << 64n) - 1n;
-const QUOTE_MULT = 19n, SHARE_MULT = 4_000n;
+const QUOTE_MULT = 9n, SHARE_MULT = 2_000n;
+/** The shares for one atom in a fair launch. */
+export const FAIR_SHARES = 200n;
 
 const min = (a, b) => (a < b ? a : b);
 const up = (a, b) => (a + b - 1n) / b;
@@ -35,18 +37,21 @@ const taking = (widths, apply) => (state, args = {}) => {
 export const virtualQuote = s => QUOTE_MULT * s.target + s.reserve;
 export const issued = s => SHARE_MULT * s.target - s.virtualShares;
 export const fullBuffer = s => s.target * BUFFER_BPS / BPS;
-export const potCap = (s, shares = issued(s)) => shares * QUOTE_MULT * s.capBps / (SHARE_MULT * BPS);
+const fair = s => s.kind === KINDS.fair;
+/** A fair launch keeps no pot. */
+export const potCap = (s, shares = issued(s)) => (fair(s) ? 0n : shares * QUOTE_MULT * s.capBps / (SHARE_MULT * BPS));
 /** What the fee escrow holds for somebody. The carry counts fifths already paid out in full units, not money. */
 export const feesOwed = s => s.buffer + s.pot + s.pool + s.protocol + s.ownerless;
 
 /** The opening price path: no reserve, no holders, bound to no release. */
 const restart = s => Object.assign(s, {virtualShares: SHARE_MULT * s.target, reserve: 0n, phase: 'open', reopened: false, bound: 0n});
 
-export function newCurve({target, curveFee, capBps = POT_CAP_BPS, epoch = 0n, head = 1n}) {
+export function newCurve({target, curveFee, capBps = POT_CAP_BPS, epoch = 0n, head = 1n, kind = KINDS.curve}) {
   checkTerm('target', target);
   checkTerm('curveFee', curveFee);
+  checkTerm('kind', kind);
   if (!inside(capBps, 16) || !inside(epoch, 16) || !inside(head, 64)) throw new RangeError('cap, epoch or head is out of range');
-  return restart({target, curveFee, capBps, epoch, head, overtaken: false, supply: 0n,
+  return restart({target, curveFee, capBps, epoch, head, kind, overtaken: false, supply: 0n,
     buffer: 0n, pot: 0n, pool: 0n, protocol: 0n, carry: 0n, ownerless: 0n, reserveEscrow: 0n, feeEscrow: 0n});
 }
 
@@ -84,7 +89,7 @@ export const purchase = taking(PURCHASE, (s, {net, maxSpend, minShares, epoch, r
   if (s.supply === 0n && s.reserve !== 0n) return refuse('noHolders');
   const taken = min(net, s.target - s.reserve);
   if (taken === 0n) return refuse('buyZero');
-  const minted = taken * s.virtualShares / (virtualQuote(s) + taken);
+  const minted = fair(s) ? taken * FAIR_SHARES : taken * s.virtualShares / (virtualQuote(s) + taken);
   if (minted === 0n || minted >= s.virtualShares || minted < minShares) return refuse('buyShares');
   const fee = up(taken * s.curveFee, BPS);
   const before = issued(s);
@@ -107,19 +112,19 @@ export const sale = taking({shares: 64, minTotal: 64, acceptZero: 0}, (s, {share
   if (s.phase !== 'open') return refuse('sellPhase');
   if (shares === 0n || shares > s.supply) return refuse('sellShares');
   const last = shares === s.supply;
-  const out = last ? s.reserve : shares * virtualQuote(s) / (s.virtualShares + shares);
+  const out = last ? s.reserve : fair(s) ? shares / FAIR_SHARES : shares * virtualQuote(s) / (s.virtualShares + shares);
   if (out > s.reserve) return refuse('ledger');
   const fee = out === 0n ? 0n : min(up(out * s.curveFee, BPS), out - 1n);
   const next = {...s};
   share(next, fee);
-  const part = last ? next.pot : next.pot * shares / issued(next);
+  const part = fair(s) ? 0n : last ? next.pot : next.pot * shares / issued(next);
   const total = out - fee + part;
   if (total === 0n && !acceptZero) return refuse('sellZero');
   if (total < minTotal) return refuse('sellMinimum');
   Object.assign(next, {pot: next.pot - part, reserve: next.reserve - out, virtualShares: next.virtualShares + shares,
     supply: next.supply - shares, reserveEscrow: next.reserveEscrow - out, feeEscrow: next.feeEscrow + fee - part});
   // The cap applies once the shares have left, to what stays.
-  if (last) { restart(next); retire(next); }
+  if (last) { restart(next); capPot(next); retire(next); }
   else capPot(next);
   return done(next, {out, fee, part, total});
 });
@@ -172,7 +177,9 @@ export const handover = taking({}, s => {
   if (s.phase === 'graduated' || s.reserve !== s.target) return refuse('notFull');
   if (s.supply < s.target) return refuse('supplyBelowTarget');
   const lps = s.pot + s.pool;
-  const extra = min(lps, s.supply - s.target);
+  // Behind a fair launch the fees add at most the fee rate of the target; the rest goes to the buffer receiver.
+  const limit = fair(s) ? s.target * s.curveFee / BPS : lps;
+  const extra = min(min(lps, limit), s.supply - s.target);
   const capital = s.target + extra;
   const buffer = s.buffer + lps - extra;
   const next = {...s, phase: 'graduated', reserve: 0n, buffer: 0n, pot: 0n, pool: 0n,

@@ -451,10 +451,17 @@ instance (c : UInt64) : Silent (issued c) := by silent [issued]
 instance (p a : UInt64) : Silent (credit p a) := by silent [credit]
 instance (p a : UInt64) : Silent (count p a) := by silent [count]
 instance (c a : UInt64) : Silent (shareFee c a) := by silent [shareFee]
+instance (c : UInt64) : Silent (potLimit c) := by
+  unfold potLimit; repeat' (first | infer_instance | refine @silent_bind _ _ _ _ ?_ (fun _ => ?_) | split)
 instance (c : UInt64) : Silent (capPot c) := by
   unfold capPot; repeat' (first | infer_instance | refine @silent_bind _ _ _ _ ?_ (fun _ => ?_) | split)
 instance (c : UInt64) : Silent (retire c) := by silent [retire]
-instance (c a b : UInt64) : Silent (takePart c a b) := by silent [takePart]
+instance (c a b : UInt64) : Silent (takePart c a b) := by
+  unfold takePart; repeat' (first | infer_instance | refine @silent_bind _ _ _ _ ?_ (fun _ => ?_) | split)
+instance (c a b : UInt64) : Silent (mintedFor c a b) := by
+  unfold mintedFor; repeat' (first | infer_instance | refine @silent_bind _ _ _ _ ?_ (fun _ => ?_) | split)
+instance (c a b : UInt64) : Silent (outFor c a b) := by
+  unfold outFor; repeat' (first | infer_instance | refine @silent_bind _ _ _ _ ?_ (fun _ => ?_) | split)
 instance (c a : UInt64) : Silent (entryOf c a) := by
   unfold entryOf; repeat' (first | infer_instance | refine @silent_bind _ _ _ _ ?_ (fun _ => ?_) | split)
 instance (c a : UInt64) : Silent (fillBuffer c a) := by silent [fillBuffer]
@@ -649,32 +656,75 @@ theorem transfers_runs {K W : UInt64 → Prop} {arr shares net fee : UInt64} {s 
     exact after v r2' steady2 held2 key low
 
 
-/-- What a sale of `shares` out of `supply` takes from the reserve. -/
-def saleOut (shares supply reserve quote virtual : UInt64) : UInt64 :=
-  if shares = supply then reserve else UInt64.ofNat (shares.toNat * quote.toNat / (virtual + shares).toNat)
+/-- What a sale of `shares` out of `supply` takes from the reserve: in a fair launch a two-hundredth of them. -/
+def saleOut (kind : UInt8) (shares supply reserve quote virtual : UInt64) : UInt64 :=
+  if shares = supply then reserve else
+    if kind = kindFair then shares / FAIR_SHARES else UInt64.ofNat (shares.toNat * quote.toNat / (virtual + shares).toNat)
+
+/-- The shares for `net`: two hundred for an atom in a fair launch. -/
+def mintedAmount (kind : UInt8) (net shares quote : UInt64) : UInt64 :=
+  if kind = kindFair then net * FAIR_SHARES else UInt64.ofNat (net.toNat * shares.toNat / (quote + net).toNat)
+
+theorem out_ok {c shares supply o : UInt64} {s t : SvmState} (h : outFor c shares supply s = .ok o t) :
+    o = saleOut (s.readU8 (c + Crv.kind)) shares supply (s.readU64 (c + Crv.reserve)) (s.readU64 (c + Crv.virtualQuote))
+      (s.readU64 (c + Crv.virtualShares)) ∧ t = s := by
+  unfold outFor at h
+  unfold saleOut
+  split at h
+  · rename_i z
+    rw [ite_eq_left (eq_of_beq z)]; exact load64_ok.mp h
+  · rename_i z
+    rw [ite_eq_right (show shares ≠ supply from fun e => z (by rw [e]; exact beq_self_eq_true _))]
+    obtain ⟨k, _, h0, k0⟩ := bind_ok.mp h
+    obtain ⟨rfl, q⟩ := load8_ok.mp h0
+    obtain rfl := q.symm
+    split at k0
+    · rename_i f
+      obtain ⟨rfl, rfl⟩ := pure_ok.mp k0
+      rw [ite_eq_left (eq_of_beq f)]; exact ⟨rfl, rfl⟩
+    · rename_i f
+      rw [ite_eq_right (show s.readU8 (c + Crv.kind) ≠ kindFair from fun e => f (by rw [e]; exact beq_self_eq_true _))]
+      obtain ⟨_, _, h1, k1⟩ := bind_ok.mp k0
+      obtain ⟨rfl, rfl⟩ := load64_ok.mp h1
+      obtain ⟨_, _, h2, k2⟩ := bind_ok.mp k1
+      obtain ⟨rfl, rfl⟩ := load64_ok.mp h2
+      obtain ⟨_, _, h3, h4⟩ := bind_ok.mp k2
+      unfold Curve.add at h3
+      obtain ⟨_, _, h5, h6⟩ := bind_ok.mp h3
+      obtain ⟨-, rfl⟩ := require_ok.mp h5
+      obtain ⟨rfl, rfl⟩ := pure_ok.mp h6
+      obtain ⟨-, hq, rfl⟩ := (mulDiv64_ok_iff ..).mp h4
+      exact ⟨by rw [← hq, UInt64.ofNat_toNat], rfl⟩
+
+theorem minted_ok {c net shares m : UInt64} {s t : SvmState} (h : mintedFor c net shares s = .ok m t) :
+    m = mintedAmount (s.readU8 (c + Crv.kind)) net shares (s.readU64 (c + Crv.virtualQuote)) ∧ t = s := by
+  unfold mintedFor at h
+  unfold mintedAmount
+  obtain ⟨k, _, h0, k0⟩ := bind_ok.mp h
+  obtain ⟨rfl, q⟩ := load8_ok.mp h0
+  obtain rfl := q.symm
+  split at k0
+  · rename_i f
+    obtain ⟨rfl, rfl⟩ := pure_ok.mp k0
+    rw [ite_eq_left (eq_of_beq f)]; exact ⟨rfl, rfl⟩
+  · rename_i f
+    rw [ite_eq_right (show s.readU8 (c + Crv.kind) ≠ kindFair from fun e => f (by rw [e]; exact beq_self_eq_true _))]
+    obtain ⟨_, _, h1, k1⟩ := bind_ok.mp k0
+    obtain ⟨rfl, rfl⟩ := load64_ok.mp h1
+    obtain ⟨-, hq, rfl⟩ := (mulDiv64_ok_iff ..).mp k1
+    exact ⟨by rw [← hq, UInt64.ofNat_toNat], rfl⟩
 
 /-- The fee out of that: the rounded-up share, and never the whole amount. -/
 def saleFee (out bps : UInt64) : UInt64 :=
   if out = 0 then 0 else min (UInt64.ofNat ((out.toNat * bps.toNat + BPS.toNat - 1) / BPS.toNat)) (out - 1)
 
-/-! `sell` computes the amounts in branches that go on with the rest of the instruction; these are the two branches alone. -/
-
-def outStep (c shares supply reserve : UInt64) : SolanaM UInt64 :=
-  if (shares == supply) = true then pure reserve else
-    loadU64 c Crv.virtualQuote >>= fun q => loadU64 c Crv.virtualShares >>= fun v => Curve.add v shares >>= fun w => mulDiv64 shares q w
+/-! `sell` computes the fee in a branch that goes on with the rest of the instruction; this is the branch alone. -/
 
 def feeStep (c out : UInt64) : SolanaM UInt64 :=
   if (out == 0) = true then pure 0 else
     loadU64 c Crv.feeBps >>= fun b => mulDiv64Ceil out b BPS >>= fun q => pure (min q (out - 1))
 
-instance (c a b d : UInt64) : Silent (outStep c a b d) := by silent [outStep]
 instance (c a : UInt64) : Silent (feeStep c a) := by silent [feeStep]
-
-theorem out_bind {α : Type} (c shares supply reserve : UInt64) (g : UInt64 → SolanaM α) :
-    (if (shares == supply) = true then pure reserve >>= g else
-      loadU64 c Crv.virtualQuote >>= fun q => loadU64 c Crv.virtualShares >>= fun v => Curve.add v shares >>= fun w => mulDiv64 shares q w >>= g)
-    = outStep c shares supply reserve >>= g := by
-  unfold outStep; split <;> simp only [bind_next]
 
 theorem fee_bind {α : Type} (c out : UInt64) (g : UInt64 → SolanaM α) :
     (if (out == 0) = true then pure 0 >>= g else
@@ -1025,11 +1075,12 @@ theorem sell_within {arr data program : UInt64} {s : SvmState} (inp : Input s ar
     let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
     let c := P 1 + 88
     let shares := s.readU64 (data + 1)
-    let out := saleOut shares (s.readU64 (P 2 + 88 + Mint.supply)) (s.readU64 (c + Crv.reserve)) (s.readU64 (c + Crv.virtualQuote))
-      (s.readU64 (c + Crv.virtualShares))
+    let out := saleOut (s.readU8 (c + Crv.kind)) shares (s.readU64 (P 2 + 88 + Mint.supply)) (s.readU64 (c + Crv.reserve))
+      (s.readU64 (c + Crv.virtualQuote)) (s.readU64 (c + Crv.virtualShares))
     let fee := saleFee out (s.readU64 (c + Crv.feeBps))
     let supply := s.readU64 (P 2 + 88 + Mint.supply)
-    let part := CurveRecord.partAmount (CurveRecord.potAfter s (P 1) fee) shares supply (issuedOf s (P 1))
+    let part := if CurveRecord.Fair s (P 1) then 0 else
+      CurveRecord.partAmount (CurveRecord.potAfter s (P 1) fee) shares supply (issuedOf s (P 1))
     Runs ((sale P shares (out - fee) fee part).map (Stable (Slots s arr 9) s))
       (fun t => s.readU8 (P 0 + 1) ≠ 0 ∧ IsQuoteMint s (P 4) ∧ IsTokenProgram s (P 8) ∧
         ((out - fee).toNat + part.toNat = 0 → s.readU8 (data + 17) = ACCEPT_ZERO) ∧
@@ -1104,31 +1155,13 @@ theorem sell_within {arr data program : UInt64} {s : SvmState} (inp : Input s ar
   obtain ⟨rfl, q⟩ := load64_ok.mp e13
   obtain rfl := q.symm
   rw [word Crv.reserve (by decide)]
-  dsimp only
-  rw [out_bind]
   refine .next fun o t14 e14 => ?_
   have ho : o = out ∧ t14 = t3 := by
-    show o = saleOut _ _ _ _ _ ∧ _
-    unfold saleOut
-    unfold outStep at e14
-    split at e14
-    · rename_i z
-      obtain ⟨rfl, rfl⟩ := pure_ok.mp e14
-      rw [ite_eq_left (eq_of_beq z)]; exact ⟨rfl, rfl⟩
-    · rename_i z
-      obtain ⟨_, _, h1, e14⟩ := bind_ok.mp e14
-      obtain ⟨rfl, rfl⟩ := load64_ok.mp h1
-      obtain ⟨_, _, h2, e14⟩ := bind_ok.mp e14
-      obtain ⟨rfl, rfl⟩ := load64_ok.mp h2
-      obtain ⟨_, _, h3, h4⟩ := bind_ok.mp e14
-      unfold Curve.add at h3
-      obtain ⟨_, _, h5, h6⟩ := bind_ok.mp h3
-      obtain ⟨-, rfl⟩ := require_ok.mp h5
-      obtain ⟨rfl, rfl⟩ := pure_ok.mp h6
-      obtain ⟨-, hq, rfl⟩ := (mulDiv64_ok_iff ..).mp h4
-      rw [word Crv.virtualQuote (by decide), word Crv.virtualShares (by decide)] at hq
-      rw [ite_eq_right (show shares ≠ _ from fun h => z (by rw [h]; exact beq_self_eq_true _))]
-      exact ⟨by rw [← hq, UInt64.ofNat_toNat], rfl⟩
+    obtain ⟨h1, h2⟩ := out_ok e14
+    refine ⟨h1.trans ?_, h2⟩
+    show saleOut _ _ _ _ _ _ = saleOut _ _ _ _ _ _
+    rw [us.byte nc (show Crv.kind.toNat ≤ 4096 by decide), word Crv.reserve (by decide), word Crv.virtualQuote (by decide),
+      word Crv.virtualShares (by decide)]
   obtain ⟨eoho, q⟩ := ho
   obtain rfl := q.symm
   subst eoho
@@ -1164,13 +1197,24 @@ theorem sell_within {arr data program : UInt64} {s : SvmState} (inp : Input s ar
   subst elo
   refine .next fun _ b1 h1 => .next fun pt b2 h2 => ?_
   obtain ⟨pw, w1⟩ := CurveRecord.fee_words a1 h1
-  obtain ⟨ep, q2, -⟩ := CurveRecord.part_taken h2
+  obtain ⟨fair2, other2⟩ := CurveRecord.part_taken h2
+  have kind1 : CurveRecord.Fair b1 (P 1) ↔ CurveRecord.Fair s (P 1) := by
+    have big := a1.2
+    have e := CurveRecord.field_at a1 (o := Crv.kind) (by decide)
+    have n : Crv.kind.toNat = 14 := rfl
+    unfold CurveRecord.Fair
+    have same : b1.readU8 (P 1 + 88 + Crv.kind) = t3.readU8 (P 1 + 88 + Crv.kind) := w1.mem _ (by omega)
+    rw [same, (e0 Crv.kind (by decide) (by decide)).2]
   have w2 : Wrote ((P 1).toNat + 88 + 608) 32 b1 b2 := by
-    rw [q2]; exact CurveRecord.in_record a1 _ (by decide) (by decide) (by decide)
+    by_cases f : CurveRecord.Fair b1 (P 1)
+    · rw [(fair2 f).2]; exact ⟨fun _ _ => rfl, rfl, rfl⟩
+    · rw [(other2 f).2.1]; exact CurveRecord.in_record a1 _ (by decide) (by decide) (by decide)
   have w := w1.also w2
   have hp : pt = part := by
-    rw [ep, pw, (CurveRecord.outside_same a1 w1).2.2.2, e0.issued]
-    show _ = CurveRecord.partAmount (CurveRecord.potAfter s (P 1) fee) shares supply (issuedOf s (P 1))
+    show pt = if CurveRecord.Fair s (P 1) then 0 else _
+    by_cases f : CurveRecord.Fair b1 (P 1)
+    · rw [ite_eq_left (kind1.mp f)]; exact (fair2 f).1
+    rw [ite_eq_right (fun h => f (kind1.mpr h)), (other2 f).1, pw, (CurveRecord.outside_same a1 w1).2.2.2, e0.issued]
     unfold CurveRecord.potAfter
     rw [(e0 Crv.pot (by decide) (by decide)).1, (e0 Crv.carry (by decide) (by decide)).1]
   subst hp
@@ -1234,7 +1278,7 @@ theorem sell_within {arr data program : UInt64} {s : SvmState} (inp : Input s ar
   have left := CurveRecord.sale_reserve a1 k3 k4 (by
       show out.toNat ≤ (y.readU64 (c + Crv.reserve)).toNat
       rw [res]; exact UInt64.le_iff_toNat_le.mp g2) (fun e => by
-      show saleOut _ _ _ _ _ = y.readU64 (c + Crv.reserve)
+      show saleOut _ _ _ _ _ _ = y.readU64 (c + Crv.reserve)
       unfold saleOut
       rw [res, ite_eq_left e])
   change (t.readU64 (c + Crv.reserve)).toNat + out.toNat = (y.readU64 (c + Crv.reserve)).toNat at left
@@ -1851,7 +1895,7 @@ theorem buy_within {arr data program : UInt64} {s : SvmState} (inp : Input s arr
     let c := P 1 + 88
     let bps := s.readU64 (c + Crv.feeBps)
     let net := min (s.readU64 (data + 1)) (s.readU64 (c + Crv.target) - s.readU64 (c + Crv.reserve))
-    let minted := UInt64.ofNat (net.toNat * (s.readU64 (c + Crv.virtualShares)).toNat / (s.readU64 (c + Crv.virtualQuote) + net).toNat)
+    let minted := mintedAmount (s.readU8 (c + Crv.kind)) net (s.readU64 (c + Crv.virtualShares)) (s.readU64 (c + Crv.virtualQuote))
     let fee := UInt64.ofNat ((net.toNat * bps.toNat + BPS.toNat - 1) / BPS.toNat)
     let entry := CurveRecord.entryAmount s (P 1) minted
     Runs ((purchase P net (fee + entry) minted).map (Stable (Slots s arr 10) s))
@@ -1949,17 +1993,16 @@ theorem buy_within {arr data program : UInt64} {s : SvmState} (inp : Input s arr
   subst t15
   have eshares : t9.readU64 (s.readU64 (arr + 8 * 1) + 88 + Crv.virtualShares) = s.readU64 (c + Crv.virtualShares) := old Crv.virtualShares (by decide)
   rw [eshares]
-  refine .next fun vq t16 e16 => ?_
-  obtain ⟨rfl, q⟩ := load64_ok.mp e16
-  subst t16
   have equote : t9.readU64 (s.readU64 (arr + 8 * 1) + 88 + Crv.virtualQuote) = s.readU64 (c + Crv.virtualQuote) := old Crv.virtualQuote (by decide)
-  rw [equote]
+  have ekind : t9.readU8 (s.readU64 (arr + 8 * 1) + 88 + Crv.kind) = s.readU8 (c + Crv.kind) := by
+    show t9.readU8 (c + Crv.kind) = _
+    have e : (c + Crv.kind).toNat = c.toNat + 14 := plus (n := 14) (by have := chigh.2; simp; omega)
+    exact (w.mem (c + Crv.kind) (.inl (by omega))).trans (both.byte nc (by decide))
   refine .next fun m t17 e17 => ?_
-  obtain ⟨-, hm, q⟩ := (mulDiv64_ok_iff ..).mp e17
-  subst t17
+  obtain ⟨hm, q⟩ := minted_ok e17
+  obtain rfl := q.symm
   have em : m = minted := by
-    show m = UInt64.ofNat _
-    rw [← hm, UInt64.ofNat_toNat]
+    rw [hm, ekind, equote]
   subst em
   refine .next fun least t18 e18 => ?_
   obtain ⟨rfl, q⟩ := load64_ok.mp e18
@@ -2670,11 +2713,12 @@ theorem sell_pays {arr data program : UInt64} {s : SvmState} (inp : Input s arr 
     let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
     let c := P 1 + 88
     let shares := s.readU64 (data + 1)
-    let out := saleOut shares (s.readU64 (P 2 + 88 + Mint.supply)) (s.readU64 (c + Crv.reserve)) (s.readU64 (c + Crv.virtualQuote))
-      (s.readU64 (c + Crv.virtualShares))
+    let out := saleOut (s.readU8 (c + Crv.kind)) shares (s.readU64 (P 2 + 88 + Mint.supply)) (s.readU64 (c + Crv.reserve))
+      (s.readU64 (c + Crv.virtualQuote)) (s.readU64 (c + Crv.virtualShares))
     let fee := saleFee out (s.readU64 (c + Crv.feeBps))
     let supply := s.readU64 (P 2 + 88 + Mint.supply)
-    let part := CurveRecord.partAmount (CurveRecord.potAfter s (P 1) fee) shares supply (issuedOf s (P 1))
+    let part := if CurveRecord.Fair s (P 1) then 0 else
+      CurveRecord.partAmount (CurveRecord.potAfter s (P 1) fee) shares supply (issuedOf s (P 1))
     Runs ((sale P shares (out - fee) fee part).map (Stable (Slots s arr 9) s))
       (fun t => s.readU8 (P 0 + 1) ≠ 0 ∧ IsQuoteMint s (P 4) ∧ IsTokenProgram s (P 8) ∧
         ((out - fee).toNat + part.toNat = 0 → s.readU8 (data + 17) = ACCEPT_ZERO) ∧
@@ -2712,7 +2756,7 @@ theorem buy_pays {arr data program : UInt64} {s : SvmState} (inp : Input s arr 1
     let c := P 1 + 88
     let bps := s.readU64 (c + Crv.feeBps)
     let net := min (s.readU64 (data + 1)) (s.readU64 (c + Crv.target) - s.readU64 (c + Crv.reserve))
-    let minted := UInt64.ofNat (net.toNat * (s.readU64 (c + Crv.virtualShares)).toNat / (s.readU64 (c + Crv.virtualQuote) + net).toNat)
+    let minted := mintedAmount (s.readU8 (c + Crv.kind)) net (s.readU64 (c + Crv.virtualShares)) (s.readU64 (c + Crv.virtualQuote))
     let fee := UInt64.ofNat ((net.toNat * bps.toNat + BPS.toNat - 1) / BPS.toNat)
     let entry := CurveRecord.entryAmount s (P 1) minted
     Runs ((purchase P net (fee + entry) minted).map (Stable (Slots s arr 10) s))

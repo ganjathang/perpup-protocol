@@ -28,8 +28,8 @@ const EXIT_FEE_BPS: u64 = 20;
 /// money; the protocol's part of the fees that the buffer leaves, and the cap of the pot in opening prices: each a fifth.
 const BUFFER_BPS: u64 = 80;
 const CURVE_FEE_BPS: u64 = 95;
-const VIRTUAL_MONEY: u64 = 19;
-const VIRTUAL_SHARES: u64 = 4_000;
+const VIRTUAL_MONEY: u64 = 9;
+const VIRTUAL_SHARES: u64 = 2_000;
 const FIFTH: u64 = 5;
 /// A fifteenth of the pool's money is its first capacity.
 const INVENTORY: u128 = 15;

@@ -769,6 +769,8 @@ theorem evidence_uses {evidence r : UInt64} {u : Unit} {s t : SvmState} (h : fre
   rw [reads h]
   exact us
 
+instance (a : UInt64) : Reads (requireVault a) := by only_reads [requireVault, tokenKey]
+
 theorem checks_uses {arr data c program : UInt64} {u : Unit} {s t : SvmState} (h : handoverChecks arr data c program s = .ok u t)
     (room : 1000 ≤ s.stackSp.toNat) : Uses 376 s t := by
   unfold handoverChecks at h
@@ -826,7 +828,15 @@ theorem checks_uses {arr data c program : UInt64} {u : Unit} {s t : SvmState} (h
   bx c5 r5 at h
   rw [reads r5] at h
   bx c6 r6 at h
-  have u4 := evidence_uses r6 (by have := u1.room; have := u2.room; have := u3.room; omega)
+  rw [reads r6] at h
+  bx c7 r7 at h
+  rw [reads r7] at h
+  bx c8 r8 at h
+  rw [reads r8] at h
+  bx c9 r9 at h
+  rw [reads r9] at h
+  bx c10 r10 at h
+  have u4 := evidence_uses r10 (by have := u1.room; have := u2.room; have := u3.room; omega)
   rw [reads h]
   exact ((u1.trans u2).trans u3).trans u4
 
@@ -1118,10 +1128,50 @@ theorem checks_supply {arr data c program : UInt64} {u : Unit} {s t : SvmState} 
   rw [e1, e2, e] at q
   exact q
 
-/-- What pot and part of the pool add to the capital: all of it, up to the shares above the target. -/
+/-- The most that the fees add to the capital: all of them behind a bonding curve, the fee rate of the target after a fair
+    launch. -/
+def capitalOf (s : SvmState) (c : UInt64) : UInt64 :=
+  if s.readU8 (c + Crv.kind) = kindFair then
+    UInt64.ofNat ((s.readU64 (c + Crv.target)).toNat * (s.readU64 (c + Crv.feeBps)).toNat / BPS.toNat)
+  else s.readU64 (c + Crv.pot) + s.readU64 (c + Crv.poolPart)
+
+/-- What pot and part of the pool add to the capital: all of it that the kind allows, up to the shares above the target. -/
 def extraOf (s : SvmState) (arr : UInt64) : UInt64 :=
-  min (s.readU64 (nth s arr 0 + 88 + Crv.pot) + s.readU64 (nth s arr 0 + 88 + Crv.poolPart))
+  min (min (s.readU64 (nth s arr 0 + 88 + Crv.pot) + s.readU64 (nth s arr 0 + 88 + Crv.poolPart)) (capitalOf s (nth s arr 0 + 88)))
     (supplyAt s (nth s arr 6) - s.readU64 (nth s arr 0 + 88 + Crv.target))
+
+/-- The same bound as a number. -/
+def capitalNat (s : SvmState) (curve : UInt64) : Nat :=
+  if s.readU8 (curve + 88 + Crv.kind) = kindFair then
+    (s.readU64 (curve + 88 + Crv.target)).toNat * (s.readU64 (curve + 88 + Crv.feeBps)).toNat / 10000
+  else CurveRecord.at_ s curve Crv.pot + CurveRecord.at_ s curve Crv.poolPart
+
+open LeanSVM.Math LeanSVM.Verify.DslArith in
+/-- `capitalLimit` computes `capitalOf`, or stops where the number does not fit in 64 bits. -/
+theorem capital_ok {c v : UInt64} {s t : SvmState} (h : capitalLimit c (s.readU64 (c + Crv.pot) + s.readU64 (c + Crv.poolPart)) s = .ok v t) :
+    t = s ∧ v = capitalOf s c ∧ (s.readU8 (c + Crv.kind) = kindFair →
+      v.toNat = (s.readU64 (c + Crv.target)).toNat * (s.readU64 (c + Crv.feeBps)).toNat / 10000) := by
+  unfold capitalLimit at h
+  unfold capitalOf
+  obtain ⟨k, _, h0, k0⟩ := bind_ok.mp h
+  obtain ⟨rfl, q⟩ := load8_ok.mp h0
+  obtain rfl := q.symm
+  split at k0
+  · rename_i f
+    obtain ⟨_, _, h1, k1⟩ := bind_ok.mp k0
+    obtain ⟨rfl, rfl⟩ := load64_ok.mp h1
+    obtain ⟨_, _, h2, k2⟩ := bind_ok.mp k1
+    obtain ⟨rfl, rfl⟩ := load64_ok.mp h2
+    obtain ⟨fit, hq, rfl⟩ := (mulDiv64_ok_iff ..).mp k2
+    refine ⟨rfl, ?_, fun _ => ?_⟩
+    · rw [ite_eq_left (eq_of_beq f), ← hq, UInt64.ofNat_toNat]
+    · have b : BPS.toNat = 10000 := rfl
+      rw [b] at hq
+      exact hq
+  · rename_i f
+    have other : s.readU8 (c + Crv.kind) ≠ kindFair := fun e => f (by rw [e]; exact beq_self_eq_true _)
+    obtain ⟨rfl, rfl⟩ := pure_ok.mp k0
+    exact ⟨rfl, by rw [ite_eq_right other], fun e => absurd e other⟩
 
 theorem min_nat (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat := by
   unfold min instMinUInt64 minOfLe instMinNat minOfLe
@@ -1129,8 +1179,8 @@ theorem min_nat (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat := by
   split <;> rfl
 
 theorem extra_ok {arr v : UInt64} {s t : SvmState} (h : extraCapital arr (nth s arr 0 + 88) s = .ok v t) :
-    t = s ∧ v = extraOf s arr ∧ v.toNat = min (CurveRecord.at_ s (nth s arr 0) Crv.pot + CurveRecord.at_ s (nth s arr 0) Crv.poolPart)
-      (supplyAt s (nth s arr 6) - s.readU64 (nth s arr 0 + 88 + Crv.target)).toNat := by
+    t = s ∧ v = extraOf s arr ∧ v.toNat = min (min (CurveRecord.at_ s (nth s arr 0) Crv.pot + CurveRecord.at_ s (nth s arr 0) Crv.poolPart)
+      (capitalNat s (nth s arr 0))) (supplyAt s (nth s arr 6) - s.readU64 (nth s arr 0 + 88 + Crv.target)).toNat := by
   unfold extraCapital at h
   simp only [Curve.acc, supply] at h
   lx pot e1 at h
@@ -1142,14 +1192,32 @@ theorem extra_ok {arr v : UInt64} {s t : SvmState} (h : extraCapital arr (nth s 
     steps [Curve.add] at q
     obtain ⟨g, rfl, rfl⟩ := q
     exact ⟨rfl, CurveRecord.sum_ok g, rfl⟩
-  obtain ⟨sw, sn, rfl⟩ := both
+  obtain ⟨sw, sn, same⟩ := both
+  rw [same] at q h
+  obtain ⟨lim, y, q, h⟩ := bind_ok.mp h
+  rw [sw, e1, e2] at q
+  obtain ⟨kept, lw, lf⟩ := capital_ok q
+  rw [kept] at h
   lx m e3 at h
   lx have_ e4 at h
   lx target e5 at h
-  obtain ⟨rfl, rfl⟩ := pure_ok.mp h
-  have v : have_ = supplyAt t (nth t arr 6) := by rw [e4, e3]; rfl
-  refine ⟨rfl, by rw [sw, e1, e2, v, e5]; rfl, ?_⟩
-  rw [min_nat, sn, e1, e2, v, e5]; rfl
+  obtain ⟨rfl, final⟩ := pure_ok.mp h
+  rw [final]
+  have v : have_ = supplyAt s (nth s arr 6) := by rw [e4, e3]; rfl
+  have lim_nat : lim.toNat = capitalNat s (nth s arr 0) ∨
+      (lim.toNat = (s.readU64 (nth s arr 0 + 88 + Crv.pot) + s.readU64 (nth s arr 0 + 88 + Crv.poolPart)).toNat ∧
+        capitalNat s (nth s arr 0) = CurveRecord.at_ s (nth s arr 0) Crv.pot + CurveRecord.at_ s (nth s arr 0) Crv.poolPart) := by
+    unfold capitalNat
+    by_cases f : s.readU8 (nth s arr 0 + 88 + Crv.kind) = kindFair
+    · exact .inl (by rw [ite_eq_left f]; exact lf f)
+    · refine .inr ⟨by rw [lw]; unfold capitalOf; rw [ite_eq_right f], by rw [ite_eq_right f]⟩
+  have pots : (pot + part).toNat = CurveRecord.at_ s (nth s arr 0) Crv.pot + CurveRecord.at_ s (nth s arr 0) Crv.poolPart := by
+    rw [← sw, sn, e1, e2]; rfl
+  refine ⟨rfl, by rw [sw, e1, e2, v, e5, lw]; rfl, ?_⟩
+  rw [min_nat, min_nat, v, e5, sw, pots]
+  rcases lim_nat with e | ⟨e, c⟩
+  · rw [e]
+  · rw [e, c, ← e1, ← e2, pots]
 
 /-! ### The handover from its entry to its exit -/
 
@@ -1160,8 +1228,8 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
     (others : ∀ j ∈ written, readPubkey s (nth s arr 0 + 8) ≠ readPubkey s (nth s arr j + 8)) :
     let c := nth s arr 0 + 88
     let extra := extraOf s arr
-    extra.toNat = min (CurveRecord.at_ s (nth s arr 0) Crv.pot + CurveRecord.at_ s (nth s arr 0) Crv.poolPart)
-        ((supplyAt s (nth s arr 6)).toNat - (s.readU64 (c + Crv.target)).toNat) ∧
+    extra.toNat = min (min (CurveRecord.at_ s (nth s arr 0) Crv.pot + CurveRecord.at_ s (nth s arr 0) Crv.poolPart)
+        (capitalNat s (nth s arr 0))) ((supplyAt s (nth s arr 6)).toNat - (s.readU64 (c + Crv.target)).toNat) ∧
       (s.readU64 (c + Crv.target)).toNat ≤ (supplyAt s (nth s arr 6)).toNat ∧
       (held t (nth s arr 7)).toNat = (s.readU64 (c + Crv.reserve)).toNat + extra.toNat ∧
       (held t (nth s arr 4)).toNat + (s.readU64 (c + Crv.reserve)).toNat = (held s (nth s arr 4)).toNat ∧
@@ -1245,6 +1313,11 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
     have e := CurveRecord.field_at c0 (o := o) l
     have e : (nth s arr 0 + 88 + o).toNat = (nth s arr 0).toNat + 88 + o.toNat := e
     exact read64_same (by omega) fun a a1 _ => both.mem a (by omega)
+  have entry_kind : s2.readU8 (nth s arr 0 + 88 + Crv.kind) = s.readU8 (nth s arr 0 + 88 + Crv.kind) := by
+    have e := CurveRecord.field_at c0 (o := Crv.kind) (by decide)
+    have e : (nth s arr 0 + 88 + Crv.kind).toNat = (nth s arr 0).toNat + 88 + Crv.kind.toNat := e
+    have t14 : Crv.kind.toNat = 14 := rfl
+    exact both.mem _ (by omega)
   have entry_supply : supplyAt s2 (nth s arr 6) = supplyAt s (nth s arr 6) := by
     have a6 : (nth s arr 6).toNat < 2 ^ 62 := (p.input.acc 6 (by decide)).2
     have a6s : ACC_MEM_LO.toNat ≤ (nth s arr 6).toNat := (p.input.acc 6 (by decide)).1
@@ -1258,12 +1331,16 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
     rw [entry_at _ (by decide), entry_at _ (by decide), entry_at _ (by decide)]
   rw [← names2 0 (by decide)] at q11
   obtain ⟨-, extra_word, extra_nat⟩ := extra_ok q11
-  rw [names2 0 (by decide), names2 6 (by decide), entry_at _ (by decide), entry_at _ (by decide), entry_supply, entry_word _ (by decide)] at extra_nat
+  have entry_cap : capitalNat s2 (nth s arr 0) = capitalNat s (nth s arr 0) := by
+    unfold capitalNat
+    rw [entry_kind, entry_word _ (by decide), entry_word _ (by decide), entry_at _ (by decide), entry_at _ (by decide)]
+  rw [names2 0 (by decide), names2 6 (by decide), entry_at _ (by decide), entry_at _ (by decide), entry_cap, entry_supply, entry_word _ (by decide)] at extra_nat
   have extra_is : x11 = extra := by
     rw [extra_word]
     show _ = extraOf s arr
-    unfold extraOf
-    rw [names2 0 (by decide), names2 6 (by decide), entry_word _ (by decide), entry_word _ (by decide), entry_word _ (by decide), entry_supply]
+    unfold extraOf capitalOf
+    rw [names2 0 (by decide), names2 6 (by decide), entry_kind, entry_word Crv.pot (by decide), entry_word Crv.poolPart (by decide),
+      entry_word Crv.target (by decide), entry_word Crv.feeBps (by decide), entry_supply]
   have above : (s.readU64 (nth s arr 0 + 88 + Crv.target)).toNat ≤ (supplyAt s (nth s arr 6)).toNat := by
     have q := checks_supply q10
     have e := CurveRecord.field_at c0 (o := Crv.target) (by decide)
@@ -1282,7 +1359,7 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
   have within : extra.toNat ≤ CurveRecord.kept s (nth s arr 0) := by
     rw [extra_nat]
     unfold CurveRecord.kept
-    exact Nat.le_trans (Nat.min_le_left _ _) (by omega)
+    exact Nat.le_trans (Nat.le_trans (Nat.min_le_left _ _) (Nat.min_le_left _ _)) (by omega)
   obtain ⟨into, supply_word, paid2⟩ := record_writes q12 p2 (by rw [names2 0 (by decide)]) (by
     rw [names2 0 (by decide), entry_kept, extra_is]; exact within)
   rw [names2 0 (by decide), extra_is] at paid2
@@ -1420,8 +1497,8 @@ theorem handover_conserves {space : UInt64 → Nat} {arr data program : UInt64} 
     (others : ∀ j ∈ written, readPubkey s (nth s arr 0 + 8) ≠ readPubkey s (nth s arr j + 8)) :
     let c := nth s arr 0 + 88
     let extra := extraOf s arr
-    extra.toNat = min (CurveRecord.at_ s (nth s arr 0) Crv.pot + CurveRecord.at_ s (nth s arr 0) Crv.poolPart)
-        ((supplyAt s (nth s arr 6)).toNat - (s.readU64 (c + Crv.target)).toNat) ∧
+    extra.toNat = min (min (CurveRecord.at_ s (nth s arr 0) Crv.pot + CurveRecord.at_ s (nth s arr 0) Crv.poolPart)
+        (capitalNat s (nth s arr 0))) ((supplyAt s (nth s arr 6)).toNat - (s.readU64 (c + Crv.target)).toNat) ∧
       (s.readU64 (c + Crv.target)).toNat ≤ (supplyAt s (nth s arr 6)).toNat ∧
       (held t (nth s arr 7)).toNat = (s.readU64 (c + Crv.reserve)).toNat + extra.toNat ∧
       (held t (nth s arr 4)).toNat + (s.readU64 (c + Crv.reserve)).toNat = (held s (nth s arr 4)).toNat ∧

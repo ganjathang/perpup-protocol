@@ -13,10 +13,10 @@ const BASE_SLOT: u64 = 1_000;
 const BASE_TIME: i64 = 1_760_000_000;
 const TARGET: u64 = 500_000_000;
 const FEE_BPS: u64 = 95;
-/// The three terms that an opener chooses. Together with the coin they are the offer.
+/// The terms that an opener chooses. Together with the coin they are the offer.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Offer { target: u64, curve_fee: u16, trading_fee: u16, leverage: u8 }
-const OFFER: Offer = Offer { target: TARGET, curve_fee: FEE_BPS as u16, trading_fee: generation_4_harness::TRADING_FEE_BPS as u16, leverage: 3 };
+struct Offer { target: u64, curve_fee: u16, trading_fee: u16, leverage: u8, kind: u8 }
+const OFFER: Offer = Offer { target: TARGET, curve_fee: FEE_BPS as u16, trading_fee: generation_4_harness::TRADING_FEE_BPS as u16, leverage: 3, kind: 0 };
 /// The same offer but for the trading fee.
 #[allow(dead_code)]
 const OTHER_FEE: Offer = Offer { trading_fee: generation_4_harness::OTHER_TRADING_FEE_BPS as u16, ..OFFER };
@@ -24,11 +24,11 @@ impl Offer {
     /// The digest that stands for the coin with these terms in every seed.
     fn id(&self, mint: Address) -> Address {
         key(sha(&[b"PUOFFER2", mint.as_ref(), &self.target.to_le_bytes(), &self.curve_fee.to_le_bytes(), &self.trading_fee.to_le_bytes(), &[self.leverage],
-            price_key(mint, 1).as_ref()]))
+            price_key(mint, 1).as_ref(), &[self.kind]]))
     }
     /// The terms as the client's configuration names them.
     fn named(&self, mint: Address) -> serde_json::Value {
-        serde_json::json!({ "target": self.target.to_string(), "curveFee": self.curve_fee, "tradingFee": self.trading_fee, "leverage": self.leverage,
+        serde_json::json!({ "target": self.target.to_string(), "curveFee": self.curve_fee, "tradingFee": self.trading_fee, "leverage": self.leverage, "kind": self.kind,
             "priceAccount": price_key(mint, 1).to_string() })
     }
 }

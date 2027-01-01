@@ -5,6 +5,7 @@ import {SYSTEM_PROGRAM, poolAddress, reservedMarketAddress} from './addresses.mj
 import {isKey} from './bytes.mjs';
 import {readMarket} from './core-accounts.mjs';
 import {curvesOf, listedCurve, offerOf} from './curve-accounts.mjs';
+import {KINDS} from './offer.mjs';
 import {deploymentOf} from './deployments.mjs';
 import {POOL_SIZE, readPool} from './graduation.mjs';
 import {POS_SCALE} from './matcher.mjs';
@@ -133,7 +134,7 @@ export async function selectMarket(site, node, market) {
   const why = rows.length === 0 ? 'there are no markets for this coin' : 'this coin has several markets; name one with --market';
   const list = rows.map(row => `${row.curve} (epoch ${row.epoch}, target ${row.terms.target}, curve fee ${row.terms.curveFee} bps, `
     + `trading fee ${row.terms.tradingFee} bps, `
-    + `leverage ${row.terms.leverage}x, price account ${row.terms.priceAccount}${row.overtaken ? ', overtaken' : ''}`
+    + `leverage ${row.terms.leverage}x, pool fills ${row.terms.kind === KINDS.fair ? 'at one price' : 'along the price path'}, price account ${row.terms.priceAccount}${row.overtaken ? ', overtaken' : ''}`
     + `${row.marketState ? `, ${row.marketState}` : ''}${row.pool ? `, pool ${row.pool}, Core market ${row.market}` : ''})`);
   throw new Error([why, ...list].join('\n'));
 }

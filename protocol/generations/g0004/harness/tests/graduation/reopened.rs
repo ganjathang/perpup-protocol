@@ -18,8 +18,8 @@ fn a_reopened_curve_starts_with_the_purchase_in_the_same_transaction() {
     let alone = send(&mut world.clone(), &[], &g.ixs());
     assert!(!alone.accepted, "the curve is below its target");
     // What the purchase takes and gives, and one atom inside and outside of each signed limit.
-    const SPEND: u64 = 5_586;
-    const SHARES: u64 = 1_048_420;
+    const SPEND: u64 = 5_895;
+    const SHARES: u64 = 1_048_501;
     let reopened = world.clone();
     let packet = |most, least| {
         let buy = Buy { most, least, ..Buy::now(&reopened, &site, 1_000_000) };

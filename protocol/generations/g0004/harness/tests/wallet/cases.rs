@@ -12,8 +12,8 @@ use solana_program_runtime::solana_sbpf::program::BuiltinFunctionDefinition;
 const POOL_SHARE_BPS: u64 = 8_000;
 const TARGET_BUFFER_BPS: u64 = 80;
 /// The curve's virtual reserves when it opens and its fee.
-const VIRTUAL_QUOTE: u64 = 9_500_000_000;
-const VIRTUAL_SHARES: u64 = 2_000_000_000_000;
+const VIRTUAL_QUOTE: u64 = 4_500_000_000;
+const VIRTUAL_SHARES: u64 = 1_000_000_000_000;
 const CURVE_FEE_BPS: u64 = 95;
 /// The net amounts of the three buyers of the fixture, the last one more than the curve takes.
 const PURCHASES: [u64; 3] = [10_000_000, 5_000_003, 2 * TARGET];

@@ -178,7 +178,7 @@ fn a_late_sale_can_bring_more_than_a_redemption() {
 
     let mut sold = world.clone();
     sold.run(|w| step_sell(w, &site, "alice", shares, false));
-    assert_eq!(gained(&sold, &world), 10_437_284);
+    assert_eq!(gained(&sold, &world), 11_010_698);
 
     world.round_at(&site, 5_000_000);
     world.publish(&site);

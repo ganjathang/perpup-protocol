@@ -105,17 +105,17 @@ function readOpening(data) {
   return {size: view.byteLength, opcode: view.getUint8(0), mint: Buffer.from(data.subarray(1, 33)).toString('hex'), epoch: view.getUint16(33, true),
     rentBase: view.getBigUint64(35, true), rentPerByte: view.getBigUint64(43, true), slotFund: view.getBigUint64(51, true),
     target: view.getBigUint64(59, true), curveFee: view.getUint16(67, true),
-    tradingFee: view.getUint16(69, true), leverage: view.getUint8(71), priceAccount: Buffer.from(data.subarray(72, 104)).toString('hex')};
+    tradingFee: view.getUint16(69, true), leverage: view.getUint8(71), priceAccount: Buffer.from(data.subarray(72, 104)).toString('hex'), kind: view.getUint8(104)};
 }
 
 const told = (ix, epoch) => ({does: 'opens a curve', curve: ix.keys[1].pubkey, coin: SITE.mint, epoch, targetUsdcBaseUnits: 500_000_000n, curveFeeBps: 95n,
-  tradingFeeBps: 25n, leverage: terms.leverage, priceAccount: terms.priceAccount, payer: ix.keys[0].pubkey, shareMint: ix.keys[2].pubkey,
+  tradingFeeBps: 25n, leverage: terms.leverage, priceAccount: terms.priceAccount, poolFills: 'along the price path', payer: ix.keys[0].pubkey, shareMint: ix.keys[2].pubkey,
   reserveEscrow: ix.keys[3].pubkey, feeEscrow: ix.keys[4].pubkey});
 
-test('the packet of an opening carries the five terms, and its accounts are those of the terms', async () => {
+test('the packet of an opening carries the six terms, and its accounts are those of the terms', async () => {
   const ix = opening(PLATFORM, {...opened, ...terms});
-  assert.deepEqual(readOpening(ix.data), {size: 104, opcode: 0, mint: decodeBase58(SITE.mint, 32).toString('hex'), epoch: 0, rentBase: 890_880n,
-    rentPerByte: 6_960n, slotFund: 2_004_480n, target: 500_000_000n, curveFee: 95, tradingFee: 25, leverage: 3, priceAccount: decodeBase58(terms.priceAccount, 32).toString('hex')});
+  assert.deepEqual(readOpening(ix.data), {size: 105, opcode: 0, mint: decodeBase58(SITE.mint, 32).toString('hex'), epoch: 0, rentBase: 890_880n,
+    rentPerByte: 6_960n, slotFund: 2_004_480n, target: 500_000_000n, curveFee: 95, tradingFee: 25, leverage: 3, priceAccount: decodeBase58(terms.priceAccount, 32).toString('hex'), kind: 0});
   assert.equal(ix.keys.length, 14);
   assert.deepEqual(ix.keys[13], {pubkey: terms.priceAccount, isSigner: false, isWritable: false});
   assert.deepEqual([1, 9, 11].map(i => ix.keys[i].pubkey), [curveAddresses(SITE.curve, OFFER, 0).curve, slotAddress(SITE.register, OFFER), SITE.mint]);
@@ -128,7 +128,7 @@ test('the packet of an opening carries the five terms, and its accounts are thos
 
 test('an opening whose accounts belong to other terms, another coin or another epoch is not told', async () => {
   const ix = opening(PLATFORM, {...opened, ...terms});
-  const others = [{target: terms.target + 1_000_000n}, {curveFee: 96n}, {tradingFee: 24n}, {leverage: 2n}, {priceAccount: HELD}].map(other => opening(PLATFORM, {...opened, ...terms, ...other}));
+  const others = [{target: terms.target + 1_000_000n}, {curveFee: 96n}, {tradingFee: 24n}, {leverage: 2n}, {priceAccount: HELD}, {kind: 1n}].map(other => opening(PLATFORM, {...opened, ...terms, ...other}));
   others.push(opening(PLATFORM, {...opened, ...terms, coin: HELD}), opening(PLATFORM, {...opened, ...terms, epoch: 1}));
   for (const other of others) {
     assert.notEqual(other.keys[1].pubkey, ix.keys[1].pubkey);
@@ -148,7 +148,7 @@ test('an opening with other terms than the chosen ones is not told', async () =>
 
 test('an opening without one of its terms or with one out of range is not built, and one of another length is not told', async () => {
   for (const missing of Object.keys(terms)) assert.throws(() => opening(PLATFORM, {...opened, ...terms, [missing]: undefined}), RangeError);
-  for (const wrong of [{target: 1n}, {curveFee: 79n}, {tradingFee: 1_001n}, {leverage: 4n}, {priceAccount: 'no address'}]) assert.throws(() => opening(PLATFORM, {...opened, ...terms, ...wrong}), RangeError);
+  for (const wrong of [{target: 1n}, {curveFee: 79n}, {tradingFee: 1_001n}, {leverage: 4n}, {priceAccount: 'no address'}, {kind: 2n}]) assert.throws(() => opening(PLATFORM, {...opened, ...terms, ...wrong}), RangeError);
   const ix = opening(PLATFORM, {...opened, ...terms});
   for (const data of [ix.data.subarray(0, 59), Buffer.concat([ix.data, Buffer.alloc(1)])]) {
     await assert.rejects(describe(SITE, {}, [{...ix, data}]), /does not name all its terms/);

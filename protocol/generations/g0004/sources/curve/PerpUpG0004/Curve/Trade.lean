@@ -27,9 +27,14 @@ namespace PerpUpG0004.Curve
   credit (c + Crv.protocol) (sum / PROTOCOL_PARTS)
   credit (c + Crv.pot) (amount - sum / PROTOCOL_PARTS)
 
+/-- The most that the pot holds. A fair launch keeps no pot. -/
+@[noinline] def potLimit (c : Ptr) : SolanaM UInt64 := do
+  if (← loadU8 c Crv.kind) == kindFair then return 0
+  mulDiv64 (← issued c) (VIRTUAL_QUOTE_MULT * POT_CAP_BPS) (VIRTUAL_SHARES_MULT * BPS)
+
 /-- What the pot holds above its cap goes to the part of the pool. -/
 @[noinline] def capPot (c : Ptr) : SolanaM Unit := do
-  let cap ← mulDiv64 (← issued c) (VIRTUAL_QUOTE_MULT * POT_CAP_BPS) (VIRTUAL_SHARES_MULT * BPS)
+  let cap ← potLimit c
   let pot ← loadU64 c Crv.pot
   if pot > cap then
     storeU64 c Crv.pot cap
@@ -147,6 +152,17 @@ namespace PerpUpG0004.Curve
     storeU8 c Crv.phase phaseFrozen
     storeU64 c Crv.frozenAt (← currentTime)
 
+/-- The shares for `net`: one price in a fair launch, else by the price path. -/
+@[noinline] def mintedFor (c : Ptr) (net shares : UInt64) : SolanaM UInt64 := do
+  if (← loadU8 c Crv.kind) == kindFair then return net * FAIR_SHARES
+  mulDiv64 net shares ((← loadU64 c Crv.virtualQuote) + net)
+
+/-- What the sale of `shares` takes from the reserve. The last shares take all of it. -/
+@[noinline] def outFor (c : Ptr) (shares outstanding : UInt64) : SolanaM UInt64 := do
+  if shares == outstanding then return (← loadU64 c Crv.reserve)
+  if (← loadU8 c Crv.kind) == kindFair then return shares / FAIR_SHARES
+  mulDiv64 shares (← loadU64 c Crv.virtualQuote) (← add (← loadU64 c Crv.virtualShares) shares)
+
 /-- Data 35: the net amount @1, of which the curve takes what it still needs, the most to pay in total @9, the least
     shares @17, then the terms. -/
 @[noinline] def buy (arr data program : Ptr) : SolanaM Unit := do
@@ -165,7 +181,7 @@ namespace PerpUpG0004.Curve
   let net := min (← loadU64 data 1) (target - reserve)
   SolanaM.require (net > 0) errBuyZero
   let shares ← loadU64 c Crv.virtualShares
-  let minted ← mulDiv64 net shares ((← loadU64 c Crv.virtualQuote) + net)
+  let minted ← mintedFor c net shares
   SolanaM.require (minted > 0 && minted < shares && minted >= (← loadU64 data 17)) errBuyShares
   SolanaM.require ((← balance (← acc arr 5)) >= reserve) errLedger
   let fee ← mulDiv64Ceil net feeBps BPS
@@ -210,8 +226,9 @@ namespace PerpUpG0004.Curve
   SolanaM.require ((← balance feeEscrow) == feeAfter) errLedger
   SolanaM.require ((← supply mint) == supplyBefore - shares) errLedger
 
-/-- Takes the seller's part out of the recorded pot: all of it for the last shares. -/
+/-- Takes the seller's part out of the recorded pot: all of it for the last shares, nothing in a fair launch. -/
 @[noinline] def takePart (c : Ptr) (shares outstanding : UInt64) : SolanaM UInt64 := do
+  if (← loadU8 c Crv.kind) == kindFair then return 0
   let pot ← loadU64 c Crv.pot
   let part ← if shares == outstanding then pure pot else mulDiv64 pot shares (← issued c)
   storeU64 c Crv.pot (pot - part)
@@ -245,8 +262,7 @@ namespace PerpUpG0004.Curve
   let quote ← keyAt arr 4
   userAccount (← acc arr 6) quote (AccountView.keyPtr curve) program
   let reserve ← loadU64 c Crv.reserve
-  let out ← if shares == outstanding then pure reserve else
-    mulDiv64 shares (← loadU64 c Crv.virtualQuote) (← add (← loadU64 c Crv.virtualShares) shares)
+  let out ← outFor c shares outstanding
   let fee ← if out == 0 then pure 0 else
     pure (min (← mulDiv64Ceil out (← loadU64 c Crv.feeBps) BPS) (out - 1))
   let net := out - fee
@@ -265,6 +281,7 @@ namespace PerpUpG0004.Curve
   -- Shares burned outside the Curve must not keep an empty curve below its opening price path.
   if shares == outstanding then
     startCurve c
+    capPot c
     retire c
   else capPot c
 

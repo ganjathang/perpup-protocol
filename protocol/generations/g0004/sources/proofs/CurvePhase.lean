@@ -167,6 +167,7 @@ instance (a d : UInt64) : Sinks (commitGraduation a d) 952 := by sinks [commitGr
 
 instance (a : UInt64) : Reads (Curve.requireSystem a) := by only_reads [Curve.requireSystem, systemKey]
 instance (a : UInt64) : Reads (finalizeAccounts a) := by only_reads [finalizeAccounts]
+instance (a b : UInt64) : Reads (finalizeCopied a b) := by only_reads [finalizeCopied, requireCoreAccount]
 
 /-- **An accepted `finalize` ends the handover of the curve at account 0**: its record says handover at the entry, and graduated
     with an empty reserve at the exit, whatever the Verifier and the Register do with the two calls. -/
@@ -201,6 +202,8 @@ theorem finalize_ends {arr data program count : UInt64} {n : Nat} {u : Unit} {s 
     rw [← us.r8 (p := c + Crv.phase) (by omega)]
     exact eq_of_beq (require_ok.mp e).1
   have w4 := Sinks.sp x3 _ x4 (by omega) q4
+  obtain ⟨_, xc, qc, h⟩ := bind_ok.mp h
+  obtain rfl := (reads qc).symm
   obtain ⟨_, x5, q5, h⟩ := bind_ok.mp h
   have w5 := Sinks.sp x4 _ x5 (by omega) q5
   obtain ⟨_, x6, q6, h⟩ := bind_ok.mp h

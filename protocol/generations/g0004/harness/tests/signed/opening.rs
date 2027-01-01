@@ -10,7 +10,8 @@ const OPEN_CURVE_FEE: usize = 67;
 const OPEN_TRADING_FEE: usize = 69;
 const OPEN_LEVERAGE: usize = 71;
 const OPEN_PRICE_ACCOUNT: usize = 72;
-const OPEN_BYTES: usize = 104;
+const OPEN_KIND: usize = 104;
+const OPEN_BYTES: usize = 105;
 const ERR_MALFORMED: u32 = 1152;
 const ERR_OPENING_TERMS: u32 = 1165;
 const ERR_CURVE: u32 = 1191;
@@ -24,13 +25,13 @@ fn signing16(ix: &Instruction, at: usize, value: u16) -> Instruction { edited(ix
 /// The packet read by its offsets alone.
 fn terms_in(data: &[u8]) -> (usize, Offer) {
     let short = |at: usize| u16::from_le_bytes([data[at], data[at + 1]]);
-    (data.len(), Offer { target: u64_at(data, OPEN_TARGET), curve_fee: short(OPEN_CURVE_FEE), trading_fee: short(OPEN_TRADING_FEE), leverage: data[OPEN_LEVERAGE] })
+    (data.len(), Offer { target: u64_at(data, OPEN_TARGET), curve_fee: short(OPEN_CURVE_FEE), trading_fee: short(OPEN_TRADING_FEE), leverage: data[OPEN_LEVERAGE], kind: data[OPEN_KIND] })
 }
 
 /// The terms and the offer that a curve record states.
 fn terms_of(curve: &CurveV1) -> (Offer, Address) {
     let short = |at: usize| u16::try_from(curve.u(at)).unwrap();
-    (Offer { target: curve.u(crv::TARGET), curve_fee: short(crv::FEE_BPS), trading_fee: short(crv::TRADING_FEE), leverage: u8::try_from(curve.u(crv::LEVERAGE)).unwrap() }, curve.key(crv::OFFER))
+    (Offer { target: curve.u(crv::TARGET), curve_fee: short(crv::FEE_BPS), trading_fee: short(crv::TRADING_FEE), leverage: u8::try_from(curve.u(crv::LEVERAGE)).unwrap(), kind: curve.0[crv::KIND] }, curve.key(crv::OFFER))
 }
 
 #[test]
@@ -64,6 +65,7 @@ fn a_curve_opens_with_the_terms_that_were_signed() {
             put(data, OPEN_PRICE_ACCOUNT, other_source.as_ref());
             accounts[13] = r(other_source);
         })),
+        ("another kind", edited(&ix, |data, _| data[OPEN_KIND] = 1)),
         ("another epoch", signing16(&ix, 33, 1)),
     ] {
         world.refused_untouched(label, &[bad], &[&opener], Expect::Code("Curve", ERR_CURVE));
@@ -126,6 +128,7 @@ fn the_ranges_hold_at_both_ends() {
     for terms in [
         Offer { target: 2 * USDC_UNIT, ..OFFER }, Offer { target: 1_000_000 * USDC_UNIT, ..OFFER }, Offer { curve_fee: 80, ..OFFER },
         Offer { curve_fee: 9_999, ..OFFER }, Offer { trading_fee: 10, ..OFFER }, Offer { trading_fee: 1_000, ..OFFER }, Offer { leverage: 2, ..OFFER },
+        Offer { kind: 1, ..OFFER }, Offer { kind: 1, target: 2 * USDC_UNIT, curve_fee: 9_999, ..OFFER },
     ] {
         let site = Site::with(named("mint A"), terms, 0);
         let mut world = world.clone();
@@ -140,6 +143,7 @@ fn the_ranges_hold_at_both_ends() {
         Offer { curve_fee: 0, ..OFFER }, Offer { curve_fee: 79, ..OFFER }, Offer { curve_fee: 10_000, ..OFFER }, Offer { curve_fee: u16::MAX, ..OFFER },
         Offer { trading_fee: 0, ..OFFER }, Offer { trading_fee: 9, ..OFFER }, Offer { trading_fee: 1_001, ..OFFER }, Offer { trading_fee: u16::MAX, ..OFFER },
         Offer { leverage: 0, ..OFFER }, Offer { leverage: 1, ..OFFER }, Offer { leverage: 4, ..OFFER }, Offer { leverage: u8::MAX, ..OFFER },
+        Offer { kind: 2, ..OFFER }, Offer { kind: u8::MAX, ..OFFER },
     ] {
         let ix = ix_open(&mut world, &Site::with(named("mint A"), terms, 0));
         assert_eq!(terms_in(&ix.data), (OPEN_BYTES, terms));

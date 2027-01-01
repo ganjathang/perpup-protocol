@@ -91,7 +91,7 @@ fn an_odd_ceiling_loses_no_contract() {
     let mut world = World::ready_at(PRICE);
     assert_eq!(world.reserves(), 1_000_000);
     let p = world.graduates_at(PRICE);
-    assert_eq!(world.limits(&p), (1_000_000, 668_457, 1_000_000), "the matcher's ceiling is the market's");
+    assert_eq!(world.limits(&p), (1_000_000, 668_405, 1_000_000), "the matcher's ceiling is the market's");
 }
 
 /// At unchanged depth a reservation serves from two thirds to four thirds of its price, rounding aside.
@@ -177,7 +177,7 @@ fn the_market_ceiling_ends_openings_and_never_a_close() {
     assert_eq!(world.reserves(), 1_000_000);
     let p = world.graduates_at(33_333_320);
     let (ceiling, base, _) = world.limits(&p);
-    assert_eq!((ceiling, base), (1_000_000, 1_002_686));
+    assert_eq!((ceiling, base), (1_000_000, 1_002_608));
     let alice = world.trader("alice", p, 100_000_000);
     let bob = world.trader("bob", p, 100_000_000);
     alice.trades(&mut world, true, false, base);
@@ -202,7 +202,7 @@ fn the_client_room_is_what_the_pool_fills() {
     world.reserves();
     let p = world.graduates_at(40_000_000);
     let (ceiling, base, _) = world.limits(&p);
-    assert_eq!((ceiling, base), (1_000_000, 835_571));
+    assert_eq!((ceiling, base), (1_000_000, 835_506));
     let alice = world.trader("alice", p, 100_000_000);
     let bob = world.trader("bob", p, 100_000_000);
     // `first` is the side of the takers that fill the pool; it holds the other one.

@@ -6,7 +6,7 @@
 -/
 import PerpUpG0004.Curve.Sweep
 
-open LeanSVM LeanSVM.CPI
+open LeanSVM LeanSVM.Math LeanSVM.CPI
 
 namespace PerpUpG0004.Curve
 
@@ -145,6 +145,11 @@ namespace PerpUpG0004.Curve
 
 /-! ### Handover -/
 
+/-- The vault whose balance is read is a token account. -/
+@[noinline] def requireVault (a : AccountView) : SolanaM Unit := do
+  SolanaM.require (← tokenKey (AccountView.ownerPtr a)) errVault
+  SolanaM.require ((← AccountView.dataLen a) == tokenSize) errVault
+
 /-- The mint authority of `mint` is `pool`. -/
 @[noinline] def requireMintAuthority (mint pool : AccountView) (err : UInt64) : SolanaM Unit := do
   let d := AccountView.dataPtr mint
@@ -164,14 +169,23 @@ namespace PerpUpG0004.Curve
   requireFinalizeNext (← acc arr 11) program (← keyAt arr 0)
   requireKey (← acc arr 12) (r + Rel.vault) errVault
   requireKey (← acc arr 14) (r + Rel.preState) errPreState
+  requireVault (← acc arr 12)
+  requireKey (← acc arr 13) (c + Crv.priceKey) errEvidence
   freshEvidence (← acc arr 13) r
   SolanaM.require ((← balance (← acc arr 4)) >= (← loadU64 c Crv.reserve)) errReserveShort
   SolanaM.require ((← loadU64 c Crv.buffer) >= (← bufferDue c)) errFeesShort
 
+/-- The most that the fees add to the capital: all of them behind a bonding curve, the fee rate of the target after a
+    fair launch. What is above goes to the buffer receiver. -/
+@[noinline] def capitalLimit (c : Ptr) (fees : UInt64) : SolanaM UInt64 := do
+  if (← loadU8 c Crv.kind) == kindFair then
+    mulDiv64 (← loadU64 c Crv.target) (← loadU64 c Crv.feeBps) BPS
+  else return fees
+
 /-- What the pot and the part of the pool add to the capital of the market, which never exceeds the supply. -/
 @[noinline] def extraCapital (arr c : Ptr) : SolanaM UInt64 := do
   let fees ← add (← loadU64 c Crv.pot) (← loadU64 c Crv.poolPart)
-  return min fees ((← supply (← acc arr 6)) - (← loadU64 c Crv.target))
+  return min (min fees (← capitalLimit c fees)) ((← supply (← acc arr 6)) - (← loadU64 c Crv.target))
 
 /-- The buffer receiver gets the buffer and what the capital has no room for. -/
 @[noinline] def recordPaid (c : Ptr) (extra : UInt64) : SolanaM Unit := do

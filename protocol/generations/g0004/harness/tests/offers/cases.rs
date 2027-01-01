@@ -3,7 +3,7 @@
 
 // Two offers of one coin beside each other. They differ in their terms, and nothing of one moves the other.
 
-const LARGER: Offer = Offer { target: 600_000_000, curve_fee: 120, trading_fee: 1_000, leverage: 2 };
+const LARGER: Offer = Offer { target: 600_000_000, curve_fee: 120, trading_fee: 1_000, leverage: 2, kind: 0 };
 
 fn first() -> Site { Site::new("mint A", 0) }
 fn second() -> Site { Site::with(named("mint A"), LARGER, 0) }

@@ -19,7 +19,7 @@ const PHASE = {open: 0, frozen: 1, graduated: 2};
 /** The fields of the record that stand for a state of the model. */
 const recordOf = s => ({offer: 'an offer', target: s.target, feeBps: s.curveFee, epoch: Number(s.epoch), headVersion: s.bound,
   overtaken: Number(s.overtaken), reopened: Number(s.reopened), phase: PHASE[s.phase], virtualQuote: virtualQuote(s), virtualShares: s.virtualShares,
-  reserve: s.reserve, buffer: s.buffer, pot: s.pot, poolPart: s.pool, protocol: s.protocol, carry: s.carry, ownerlessHeld: s.ownerless});
+  reserve: s.reserve, kind: Number(s.kind), buffer: s.buffer, pot: s.pot, poolPart: s.pool, protocol: s.protocol, carry: s.carry, ownerlessHeld: s.ownerless});
 
 test('a quote from the record is what the next step of every vector does', () => {
   const seen = {purchase: 0, sale: 0};
@@ -69,7 +69,7 @@ test('the summary of a purchase tells the amount, the most, the least and the te
   const {summary, accounts} = await describe(SITE, {}, [packet()]);
   assert.deepEqual(summary, [{does: 'buys shares of the curve', curve: curveAddresses(SITE.curve, OFFER.offer, 2).curve, coin: SITE.mint, epoch: 2, releaseVersion: 3n,
     usdcBaseUnits: LIMITS.net, mostUsdcBaseUnits: LIMITS.maxSpend, leastShares: LIMITS.minShares, paidFrom: ACCOUNTS.userQuote, sharesTo: ACCOUNTS.userShares,
-    targetUsdcBaseUnits: SITE.terms.target, curveFeeBps: SITE.terms.curveFee, tradingFeeBps: SITE.terms.tradingFee, leverage: SITE.terms.leverage, priceAccount: SITE.terms.priceAccount}]);
+    targetUsdcBaseUnits: SITE.terms.target, curveFeeBps: SITE.terms.curveFee, tradingFeeBps: SITE.terms.tradingFee, leverage: SITE.terms.leverage, priceAccount: SITE.terms.priceAccount, poolFills: 'along the price path'}]);
   assert.deepEqual(accounts, []);
 });
 
@@ -93,6 +93,6 @@ test('the summary of a sale tells the market terms and the least payment in all'
   const {summary} = await describe({...SITE, epoch: OFFER.epoch}, {}, [sale]);
   assert.deepEqual(summary, [{does: 'sells shares to the curve', curve: curveAddresses(SITE.curve, OFFER.offer, 2).curve, coin: SITE.mint, epoch: 2,
     targetUsdcBaseUnits: SITE.terms.target, curveFeeBps: SITE.terms.curveFee, tradingFeeBps: SITE.terms.tradingFee,
-    leverage: SITE.terms.leverage, priceAccount: SITE.terms.priceAccount, shares: 7_000n, from: ACCOUNTS.userShares, leastUsdcBaseUnits: 41n, paidTo: ACCOUNTS.userQuote, acceptsNothing: false}]);
+    leverage: SITE.terms.leverage, priceAccount: SITE.terms.priceAccount, poolFills: 'along the price path', shares: 7_000n, from: ACCOUNTS.userShares, leastUsdcBaseUnits: 41n, paidTo: ACCOUNTS.userQuote, acceptsNothing: false}]);
   await assert.rejects(describe({...SITE, epoch: 2, terms: {...SITE.terms, curveFee: 96n}}, {}, [sale]), /chosen terms/);
 });

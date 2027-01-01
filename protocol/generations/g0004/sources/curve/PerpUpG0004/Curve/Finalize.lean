@@ -68,6 +68,22 @@ decreasing_by exact loop_step h
   SolanaM.require ((← balance (← acc arr 6)) == expected) errVaultGrowth
   SolanaM.require ((← AccountView.lamports (← acc arr 7)) == 0) errReceiverOpen
 
+/-- An account of `size` bytes that `owner` holds and that starts with `magic`. -/
+@[noinline] def requireCoreAccount (a : AccountView) (owner : Ptr) (size : UInt64) (magic : UInt32) : SolanaM Unit := do
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr a) owner) errFinalMarket
+  SolanaM.require ((← AccountView.dataLen a) == size) errFinalMarket
+  SolanaM.require ((← loadU32 (AccountView.dataPtr a) 0) == magic) errFinalMarket
+
+/-- What the Register record takes from the finalisation: the market and the portfolio are accounts of the program that
+    holds the release's DEX, and the unit is the one the price record names. -/
+@[noinline] def finalizeCopied (arr data : Ptr) : SolanaM Unit := do
+  let core := AccountView.ownerPtr (← acc arr 16)
+  requireCoreAccount (← acc arr 17) core coreMarketSize coreMarketMagic
+  requireCoreAccount (← acc arr 18) core corePortfolioSize corePortfolioMagic
+  let price ← acc arr 3
+  SolanaM.require ((← AccountView.dataLen price) == sourceSize) errEvidence
+  SolanaM.require ((← loadU64 data 9) == (← loadU8 (AccountView.dataPtr price) sourceUnit).toUInt64) errEvidence
+
 @[noinline] def finalizeChecks (arr c program : Ptr) : SolanaM Unit := do
   SolanaM.require ((← loadU8 c Crv.phase) == phaseHandover) errNotHandover
   requireTopLevelLast (← acc arr 8) program
@@ -82,6 +98,7 @@ decreasing_by exact loop_step h
   evidenceCommitment (← acc arr 3) hash
   SolanaM.require (← pubkeyEq hash (c + Crv.evidence)) errEvidenceChanged
   finalizeShares arr c
+  requireVault (← acc arr 6)
   finalizeMoney arr c
   requireKey (← acc arr 9) (r + Rel.verifier) errVerifierProgram
   SolanaM.require (← registerKey (← keyAt arr 10)) errRegisterProgram
@@ -386,6 +403,7 @@ decreasing_by exact loop_step h
   finalizeAccounts arr
   let c ← curveRecord (← acc arr 0) program
   finalizeChecks arr c program
+  finalizeCopied arr data
   assertGraduation arr data count
   commitGraduation arr data
   storeU8 c Crv.phase phaseGraduated

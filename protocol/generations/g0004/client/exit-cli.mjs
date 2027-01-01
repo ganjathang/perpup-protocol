@@ -89,7 +89,7 @@ function parseTerms(terms) {
   }
   return Object.fromEntries(names.map(name => {
     if (name === 'priceAccount') return [name, checkTerm(name, terms[name])];
-    if (!/^[1-9]\d*$/.test(String(terms[name]))) throw new Error(`Expected the number ${name} in "terms".`);
+    if (!/^(0|[1-9]\d*)$/.test(String(terms[name]))) throw new Error(`Expected the number ${name} in "terms".`);
     return [name, checkTerm(name, BigInt(terms[name]))];
   }));
 }

@@ -12,9 +12,9 @@ import {MAGIC, SIZE} from './core-accounts.mjs';
 export const address = n => encodeBase58(Buffer.alloc(32, n));
 export const SITE = Object.fromEntries(['register', 'curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint',
   'tokenProgram', 'mint'].map((name, i) => [name, address(i + 1)]).concat([['epoch', 0], ['layout', 'g0004'],
-  ['terms', {target: 500_000_000n, curveFee: 95n, tradingFee: 25n, leverage: 3n, priceAccount: address(42)}]]));
+  ['terms', {target: 500_000_000n, curveFee: 95n, tradingFee: 25n, leverage: 3n, priceAccount: address(42), kind: 0n}]]));
 /** The same as a configuration file has it. */
-export const CONFIG = {...SITE, terms: {target: '500000000', curveFee: 95, tradingFee: 25, leverage: 3, priceAccount: address(42)}};
+export const CONFIG = {...SITE, terms: {target: '500000000', curveFee: 95, tradingFee: 25, leverage: 3, priceAccount: address(42), kind: 0}};
 export const PORTFOLIO = address(41);
 
 
@@ -36,6 +36,7 @@ function openCurve({terms}) {
     data.writeBigUInt64LE(terms.tradingFee, 216);
     offerId({coin: SITE.mint, ...terms}).copy(data, 576);
     data.writeBigUInt64LE(terms.leverage, 648);
+    data.writeUInt8(Number(terms.kind), 14);
     put(data, 656, terms.priceAccount);
   }
   return {owner: SITE.curve, data};

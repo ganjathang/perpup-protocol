@@ -8,7 +8,7 @@ import {PRICE_SIZE} from './price-steps.mjs';
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
 import {ATA_PROGRAM, TOKEN_PROGRAM, curveAddresses, slotAddress} from './addresses.mjs';
 import {CURVE_SIZE} from './curve-accounts.mjs';
-import {offerKey, termsOf} from './offer.mjs';
+import {KINDS, offerKey, termsOf} from './offer.mjs';
 import {unpack} from './bytes.mjs';
 import {readPurchase} from './purchase.mjs';
 import {lotPayment} from './lots.mjs';
@@ -29,7 +29,9 @@ const funds = (what, size, lamports) => ({for: what, size, lamports});
 /** Sizes of the accounts that every opening creates, and of the offer's slot, which its first one creates. */
 const OPENING_SIZE = {curve: CURVE_SIZE, 'share mint': 82, 'reserve escrow': TOKEN_ACCOUNT_SIZE, 'fee escrow': TOKEN_ACCOUNT_SIZE};
 const SLOT_SIZE = 160;
-const OPENING_BYTES = 104;
+const OPENING_BYTES = 105;
+/** How the pool fills, as it is told to whoever signs. */
+const POOL_FILLS = kind => (kind === KINDS.fair ? 'at one price' : 'along the price path');
 
 function curveTerms(site, address, epoch, chosen, action) {
   if (!chosen) throw new Error(`a ${action} without the terms of its curve is not signed`);
@@ -39,14 +41,14 @@ function curveTerms(site, address, epoch, chosen, action) {
     throw new Error(`a ${action} on a curve that is not the one of the chosen terms is not signed`);
   }
   return {curve: address, coin, epoch, targetUsdcBaseUnits: terms.target, curveFeeBps: terms.curveFee, tradingFeeBps: terms.tradingFee,
-    leverage: terms.leverage, priceAccount: terms.priceAccount};
+    leverage: terms.leverage, priceAccount: terms.priceAccount, poolFills: POOL_FILLS(terms.kind)};
 }
 
 const CURVE = {
   0: ({site, data, key, keys, fund, terms}) => {
     if (data.length !== OPENING_BYTES) throw new Error('an opening that does not name all its terms is not signed');
     const signed = termsOf({target: u64(data, 59), curveFee: BigInt(u16(data, 67)), tradingFee: BigInt(u16(data, 69)),
-      leverage: BigInt(u8(data, 71)), priceAccount: key32(data, 72)});
+      leverage: BigInt(u8(data, 71)), priceAccount: key32(data, 72), kind: BigInt(u8(data, 104))});
     if (terms && Object.entries(signed).some(([name, value]) => terms[name] !== value)) throw new Error('an opening with other terms than those chosen is not signed');
     const coin = key32(data, 1);
     const offer = offerKey({coin, ...signed});

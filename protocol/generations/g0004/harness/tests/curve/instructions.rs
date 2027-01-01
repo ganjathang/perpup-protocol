@@ -72,6 +72,7 @@ fn ix_open(world: &mut World, site: &Site) -> Instruction {
     for v in [site.terms.curve_fee, site.terms.trading_fee] { d.extend(v.to_le_bytes()); }
     d.push(site.terms.leverage);
     d.extend(price_key(site.mint, 1).as_ref());
+    d.push(site.terms.kind);
     curve_ix(d, vec![ws(opener().pubkey()), w(site.key), w(site.shares(0)), w(site.escrow()), w(site.fee_escrow()), r(quote()), r(TOKEN), r(SYSTEM),
         r(config_key()), w(slot_key(site.offer)), r(register()), r(site.mint), last,
         r(price_key(site.mint, 1))])

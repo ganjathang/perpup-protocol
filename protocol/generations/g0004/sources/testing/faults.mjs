@@ -20,7 +20,7 @@ const named = '(← add (← loadU64 c Crv.reserve) extra)';
 /** Modules in the order they are compiled; a changed one and all after it are compiled again. For the Wrapper these are the
     modules of the pool's shares: none of them imports `Graduate` or `Reserve`, so a fault there compiles it and `Program`
     alone. */
-const MODULES = { Curve: ['Open', 'Handover', 'Finalize', 'Program'], Wrapper: ['LpLayout', 'LpMath', 'LpRules', 'LpSupport', 'LpRecords', 'LpCalls', 'LpMarket', 'LpFees',
+const MODULES = { Curve: ['Open', 'Trade', 'Reset', 'Sweep', 'Handover', 'Finalize', 'Program'], Wrapper: ['LpLayout', 'LpMath', 'LpRules', 'LpSupport', 'LpRecords', 'LpCalls', 'LpMarket', 'LpFees',
   'LpRequest', 'LpExecute', 'LpSettle', 'LpCollect', 'LpAssert', 'LpDispatch', 'Program'], Price: ['Math', 'Program'],
   Matcher: ['Policy', 'Layout', 'Program'] };
 
@@ -33,6 +33,9 @@ const SEARCH = 'lp:the_search_sees_a_deposit_that_costs_the_others';
 const READERS = 'price:faulty_readers_are_caught';
 const OPENINGS = 'signed:faulty_openings_are_caught';
 const REDUCING = 'matcher:faulty_reducing_rules_are_caught';
+const FAIR_RULES = 'offers:faulty_fair_rules_are_caught';
+/** One rule of a fair launch in the Curve, left out. */
+const fairRule = (module, line, without = 'pure ()') => ({ tests: [FAIR_RULES], program: 'Curve', module, change: [line, without] });
 const inMatcher = (module, change) => ({ tests: [REDUCING], program: 'Matcher', module, change });
 const ofAdding = (module, change) => ({ tests: ['matcher:faulty_adding_rules_are_caught'], program: 'Matcher', module, change });
 /** Faults of what a `CheckMark` records from one check to the next, which takes the pool's price account. */
@@ -50,6 +53,12 @@ export const FAULTS = {
   source_size: atOpening('SolanaM.require ((← AccountView.dataLen source) == sourceSize) errSource'),
   source_record: atOpening('SolanaM.require ((← Policy.recordDiff e) == 0) errSource'),
   source_coin: atOpening('SolanaM.require (← pubkeyEq (e + sourceCoin) (data + 1)) errSource'),
+  // A fair launch: a kind beyond the two, a pot, shares and a sale by the price path, fees in the capital without a bound.
+  kind_range: fairRule('Open', 'SolanaM.require ((← loadU8 data 104) <= kindFair) errOpeningTerms'),
+  fair_pot: fairRule('Trade', 'if (← loadU8 c Crv.kind) == kindFair then return 0\n  mulDiv64 (← issued c)', 'mulDiv64 (← issued c)'),
+  fair_shares: fairRule('Trade', 'if (← loadU8 c Crv.kind) == kindFair then return net * FAIR_SHARES'),
+  fair_out: fairRule('Trade', 'if (← loadU8 c Crv.kind) == kindFair then return shares / FAIR_SHARES'),
+  fair_capital: fairRule('Handover', 'if (← loadU8 c Crv.kind) == kindFair then\n    mulDiv64', 'if false then\n    mulDiv64'),
   risk_high: { tests: [GRADUATION], change: [risk, 'storeU64 values Val.risk (risk + 1)'] },
   risk_low: { tests: [GRADUATION], change: [risk, 'storeU64 values Val.risk (risk - 1)'] },
   base_high: { tests: [GRADUATION], change: [base, 'storeU64 values Val.base (base + 1)'] },

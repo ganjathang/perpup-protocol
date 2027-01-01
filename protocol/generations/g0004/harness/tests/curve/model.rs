@@ -11,6 +11,7 @@ const BUFFER_BPS: u128 = 80;
 #[rustfmt::skip]
 mod crv {
     pub const PHASE: usize = 8; pub const BUMP: usize = 9; pub const REOPENED: usize = 10; pub const OVERTAKEN: usize = 11; pub const EPOCH: usize = 12;
+    pub const KIND: usize = 14;
     pub const MINT: usize = 16; pub const SHARES: usize = 48; pub const ESCROW: usize = 80; pub const FEE_ESCROW: usize = 112; pub const PAYER: usize = 144;
     pub const TARGET: usize = 176; pub const VQ: usize = 184; pub const VS: usize = 192; pub const RESERVE: usize = 200; pub const FEE_BPS: usize = 208;
     pub const TRADING_FEE: usize = 216; pub const OPENED: usize = 224; pub const FROZEN: usize = 232; pub const GRADUATED: usize = 240;
@@ -63,6 +64,7 @@ impl CurveV1 {
         put(&mut c.0, crv::PRICE_ACCOUNT, price_key(site.mint, 1).as_ref());
         c.0[crv::BUMP] = site.bump;
         put(&mut c.0, crv::EPOCH, &site.epoch.to_le_bytes());
+        c.0[crv::KIND] = site.terms.kind;
         for (at, k) in [(crv::MINT, site.mint), (crv::SHARES, site.shares(0)), (crv::ESCROW, site.escrow()), (crv::FEE_ESCROW, site.fee_escrow()), (crv::PAYER, payer), (crv::OFFER, site.offer)] {
             put(&mut c.0, at, k.as_ref());
         }
@@ -74,8 +76,8 @@ impl CurveV1 {
     }
     fn restart(&mut self) {
         let target = self.u(crv::TARGET);
-        self.set(crv::VQ, 19 * target);
-        self.set(crv::VS, 4_000 * target);
+        self.set(crv::VQ, 9 * target);
+        self.set(crv::VS, 2_000 * target);
         self.set(crv::RESERVE, 0);
         self.set(crv::FROZEN, 0);
         (self.0[crv::PHASE], self.0[crv::REOPENED]) = (OPEN, 0);
@@ -86,10 +88,13 @@ impl CurveV1 {
         self.set(crv::HEAD, version);
     }
 
+    /// A fair launch sells every share at one price: two hundred for an atom.
+    fn fair(&self) -> bool { self.0[crv::KIND] == 1 }
+
     /// The shares that the curve gave out and did not take back.
-    fn issued(&self) -> u128 { 4_000 * self.w(crv::TARGET) - self.w(crv::VS) }
-    /// A fifth of the opening price for every issued share.
-    fn pot_cap(&self) -> u64 { (self.issued() * 19 * 2_000 / (4_000 * BPS)) as u64 }
+    fn issued(&self) -> u128 { 2_000 * self.w(crv::TARGET) - self.w(crv::VS) }
+    /// A fifth of the opening price for every issued share; nothing in a fair launch.
+    fn pot_cap(&self) -> u64 { if self.fair() { 0 } else { (self.issued() * 9 * 2_000 / (2_000 * BPS)) as u64 } }
     /// A fifth to the protocol, with the remainder carried, and the rest to the pot.
     fn share_fee(&mut self, amount: u64) {
         let sum = self.u(crv::CARRY) + amount;
@@ -109,6 +114,7 @@ impl CurveV1 {
     /// The opening price path again. An overtaken curve never sells again, so nobody owns what waited there.
     fn emptied(&mut self) {
         self.restart();
+        self.cap_pot();
         if self.0[crv::OVERTAKEN] == 0 { return; }
         self.ownerless(self.u(crv::BUFFER) + self.u(crv::POOL_PART));
         self.set(crv::BUFFER, 0);
@@ -126,7 +132,7 @@ impl CurveV1 {
         if supply == 0 && self.u(crv::RESERVE) > 0 { return Err(1171); }
         let net = u128::from(room.min(net));
         if net == 0 { return Err(1173); }
-        let minted = net * self.w(crv::VS) / (self.w(crv::VQ) + net);
+        let minted = if self.fair() { net * 200 } else { net * self.w(crv::VS) / (self.w(crv::VQ) + net) };
         if minted == 0 { return Err(1174); }
         let entry = if self.issued() == 0 { 0 } else { (self.w(crv::POT) * minted).div_ceil(self.issued()) };
         Ok(Purchase { net: net as u64, fee: (net * self.w(crv::FEE_BPS)).div_ceil(BPS) as u64, entry: entry as u64, minted: minted as u64 })
@@ -152,13 +158,13 @@ impl CurveV1 {
         if self.phase() != OPEN { return Err(1176); }
         if shares == 0 || shares > supply { return Err(1177); }
         let s = u128::from(shares);
-        let out = if shares == supply { self.w(crv::RESERVE) } else { s * self.w(crv::VQ) / (self.w(crv::VS) + s) };
+        let out = if shares == supply { self.w(crv::RESERVE) } else if self.fair() { s / 200 } else { s * self.w(crv::VQ) / (self.w(crv::VS) + s) };
         let fee = if out == 0 { 0 } else { (out * self.w(crv::FEE_BPS)).div_ceil(BPS).min(out - 1) };
         // The seller's own fee is in the pot already.
         let mut with_fee = self.clone();
         with_fee.share_fee(fee as u64);
         let pot = with_fee.w(crv::POT);
-        let part = if shares == supply { pot } else { pot * s / self.issued() };
+        let part = if self.fair() { 0 } else if shares == supply { pot } else { pot * s / self.issued() };
         if out == fee && part == 0 && !accept_zero { return Err(1179); }
         if out > self.w(crv::RESERVE) { return Err(1189); }
         Ok(Sale { out: out as u64, fee: fee as u64, part: part as u64 })
@@ -177,7 +183,9 @@ impl CurveV1 {
     /// What a handover pays to the two receivers: with the reserve goes what holders and pool have in the fees, as far as
     /// the capital does not exceed the supply; the buffer gets the rest.
     fn pays_out(&self, supply: u64) -> (u64, u64) {
-        let extra = (self.u(crv::POT) + self.u(crv::POOL_PART)).min(supply - self.u(crv::TARGET));
+        let fees = self.u(crv::POT) + self.u(crv::POOL_PART);
+        let most = if self.fair() { (self.w(crv::TARGET) * self.w(crv::FEE_BPS) / BPS) as u64 } else { fees };
+        let extra = fees.min(most).min(supply - self.u(crv::TARGET));
         (self.u(crv::RESERVE) + extra, self.fees_kept() - extra)
     }
 

@@ -46,9 +46,11 @@ namespace PerpUpG0004.CurveModel
 
 def bps : Nat := 10000
 def bufferBps : Nat := 80
-def quoteMult : Nat := 19
-def sharesMult : Nat := 4000
+def quoteMult : Nat := 9
+def sharesMult : Nat := 2000
 def protocolParts : Nat := 5
+/-- The shares for one atom in a fair launch. -/
+def fairShares : Nat := 200
 def potCapBps : Nat := 2000
 
 inductive Phase | opened | frozen | handover | graduated
@@ -104,6 +106,8 @@ structure State where
   bound : Nat
   overtaken : Bool
   destination : Nat
+  /-- Kind of the curve: a fair launch, or the bonding curve. No instruction changes it. -/
+  fair : Bool
 
 /-- The buffer that belongs to a reserve. -/
 def bufferFor (reserve : Nat) : Nat := reserve * bufferBps / bps
@@ -141,7 +145,8 @@ def nextCarry (s : State) (amount : Nat) : Nat := (s.carry + amount) % protocolP
 
 def buyNet (s : State) (wanted : Nat) : Nat := min wanted (s.target - s.reserve)
 def buyFee (s : State) (net : Nat) : Nat := ceilDiv (net * s.feeBps) bps
-def buyShares (s : State) (net : Nat) : Nat := net * s.virtualShares / (s.virtualQuote + net)
+def buyShares (s : State) (net : Nat) : Nat :=
+  if s.fair then net * fairShares else net * s.virtualShares / (s.virtualQuote + net)
 /-- What the buyer pays into the pot for the part of it that the new shares get. -/
 def buyEntry (s : State) (net : Nat) : Nat :=
   if issued s = 0 then 0 else ceilDiv (s.pot * buyShares s net) (issued s)
@@ -150,26 +155,33 @@ def buyCost (s : State) (net : Nat) : Nat := net + buyFee s net + buyEntry s net
 def buyBuffer (s : State) (net : Nat) : Nat := min (buyFee s net) (bufferFor (s.reserve + net) - s.buffer)
 /-- The pot after a purchase, before the cap. -/
 def buyPot (s : State) (net : Nat) : Nat := s.pot + buyEntry s net + potShare s (buyFee s net - buyBuffer s net)
-def buyCap (s : State) (net : Nat) : Nat := potCap (sharesMult * s.target - (s.virtualShares - buyShares s net))
+def buyCap (s : State) (net : Nat) : Nat :=
+  if s.fair then 0 else potCap (sharesMult * s.target - (s.virtualShares - buyShares s net))
 
 def saleOut (s : State) (shares : Nat) : Nat :=
-  if shares = s.supply then s.reserve else shares * s.virtualQuote / (s.virtualShares + shares)
+  if shares = s.supply then s.reserve
+  else if s.fair then shares / fairShares else shares * s.virtualQuote / (s.virtualShares + shares)
 def saleFee (s : State) (out : Nat) : Nat :=
   if out = 0 then 0 else min (ceilDiv (out * s.feeBps) bps) (out - 1)
 /-- The pot that a sale is paid from, with the pot's share of its own fee. -/
 def salePot (s : State) (shares : Nat) : Nat := s.pot + potShare s (saleFee s (saleOut s shares))
 /-- The seller's part of it: all of it for the last shares. -/
 def salePart (s : State) (shares : Nat) : Nat :=
-  if shares = s.supply then salePot s shares else salePot s shares * shares / issued s
+  if s.fair then 0 else if shares = s.supply then salePot s shares else salePot s shares * shares / issued s
 /-- All that a seller receives. -/
 def saleTotal (s : State) (shares : Nat) : Nat := saleOut s shares - saleFee s (saleOut s shares) + salePart s shares
-def saleCap (s : State) (shares : Nat) : Nat := potCap (sharesMult * s.target - (s.virtualShares + shares))
+def saleCap (s : State) (shares : Nat) : Nat :=
+  if s.fair then 0 else potCap (sharesMult * s.target - (s.virtualShares + shares))
 
 /-- What an overtaken curve without holders gives up: it never starts again. -/
 def leftBehind (s : State) : Nat := if s.overtaken then s.buffer + s.poolPart else 0
 
+/-- The most that the fees add to the capital: all of them behind a bonding curve, the fee rate of the target after a
+    fair launch. -/
+def capitalLimit (s : State) : Nat := if s.fair then s.target * s.feeBps / bps else s.pot + s.poolPart
+
 /-- What pot and part of the pool add to the capital of the market, which never exceeds the supply. -/
-def extraCapital (s : State) : Nat := min (s.pot + s.poolPart) (s.supply - s.target)
+def extraCapital (s : State) : Nat := min (min (s.pot + s.poolPart) (capitalLimit s)) (s.supply - s.target)
 
 /-! ### Instructions -/
 
@@ -203,6 +215,8 @@ def bought (s : State) (payer who net : Nat) : State :=
 def sold (s : State) (signer who dest shares : Nat) : State :=
   let out := saleOut s shares
   let fee := saleFee s out
+  let rest := salePot s shares - salePart s shares
+  let gone := if shares = s.supply ∧ s.overtaken = true then s.buffer + s.poolPart + rest else 0
   { s with
     reserve := s.reserve - out, supply := s.supply - shares,
     virtualQuote := if shares = s.supply then quoteMult * s.target else s.virtualQuote - out,
@@ -211,13 +225,13 @@ def sold (s : State) (signer who dest shares : Nat) : State :=
     escrow := s.escrow - out, feeEscrow := s.feeEscrow + fee - salePart s shares,
     feeAccrued := s.feeAccrued + fee, partsPaid := s.partsPaid + salePart s shares,
     protocol := s.protocol + protocolShare s fee, carry := nextCarry s fee,
-    pot := if shares = s.supply then 0 else min (salePot s shares - salePart s shares) (saleCap s shares),
-    poolPart := if shares = s.supply then (if s.overtaken then 0 else s.poolPart)
-      else s.poolPart + (salePot s shares - salePart s shares - saleCap s shares),
+    pot := if shares = s.supply then 0 else min rest (saleCap s shares),
+    poolPart := if shares = s.supply then (if s.overtaken then 0 else s.poolPart + rest)
+      else s.poolPart + (rest - saleCap s shares),
     buffer := if shares = s.supply ∧ s.overtaken = true then 0 else s.buffer,
-    ownerlessHeld := s.ownerlessHeld + (if shares = s.supply then leftBehind s else 0),
-    ownerlessAccrued := s.ownerlessAccrued + (if shares = s.supply then leftBehind s else 0),
-    feesLost := s.feesLost + (if shares = s.supply then leftBehind s else 0),
+    ownerlessHeld := s.ownerlessHeld + gone,
+    ownerlessAccrued := s.ownerlessAccrued + gone,
+    feesLost := s.feesLost + gone,
     held := upd s.held who (s.held who - shares),
     quoteHeld := upd s.quoteHeld dest (s.quoteHeld dest + saleTotal s shares),
     allowance := if s.delegate who = some signer then upd s.allowance who (s.allowance who - shares) else s.allowance,
@@ -321,7 +335,7 @@ inductive Run : List Top → State → State → Prop
   | finalize (s u : State) : CanFinalize s → Run [] (finalized s) u → Run [.finalize] s u
 
 /-- The state after `Open`. -/
-def start (now : Int) (target feeBps : Nat) : State where
+def start (now : Int) (target feeBps : Nat) (fair : Bool) : State where
   now := now
   phase := .opened
   reopened := false
@@ -368,10 +382,11 @@ def start (now : Int) (target feeBps : Nat) : State where
   bound := 0
   overtaken := false
   destination := 0
+  fair := fair
 
 /-- States between two instructions, also inside a transaction. -/
 inductive Reachable (target feeBps : Nat) : State → Prop
-  | start (now : Int) : Reachable target feeBps (start now target feeBps)
+  | start (now : Int) (fair : Bool) : Reachable target feeBps (start now target feeBps fair)
   | step (s t : State) : Reachable target feeBps s → Step s t → Reachable target feeBps t
   | finalize (s : State) : Reachable target feeBps s → CanFinalize s → Reachable target feeBps (finalized s)
 
@@ -453,7 +468,9 @@ structure Price (s : State) : Prop where
   quote : s.virtualQuote = quoteMult * s.target + s.reserve
   shares : 0 < s.virtualShares
   total : s.virtualShares + s.supply ≤ sharesMult * s.target
-  product : quoteMult * s.target * (sharesMult * s.target) ≤ s.virtualQuote * s.virtualShares
+  product : s.fair = false → quoteMult * s.target * (sharesMult * s.target) ≤ s.virtualQuote * s.virtualShares
+  /-- A fair launch has issued at most two hundred shares for an atom of the reserve. -/
+  issued : s.fair = true → sharesMult * s.target ≤ s.virtualShares + fairShares * s.reserve
   reserve : s.reserve ≤ s.target
 
 structure Inv (target feeBps : Nat) (s : State) : Prop where
@@ -467,6 +484,8 @@ structure Inv (target feeBps : Nat) (s : State) : Prop where
   thawed : s.phase = .opened → s.frozenAt = 0
   balanced : Balanced s
   mint : s.shareMint = 0
+  /-- A fair launch has no pot. -/
+  flat : s.fair = true → s.pot = 0
 
 theorem potShare_le (s : State) (a : Nat) (h : s.carry < protocolParts) : protocolShare s a + potShare s a = a := by
   unfold potShare protocolShare protocolParts at *
@@ -477,14 +496,16 @@ theorem nextCarry_lt (s : State) (a : Nat) : nextCarry s a < protocolParts := Na
 /-- No sale takes more out of the pot than it holds. -/
 theorem salePart_le (s : State) (n : Nat) (h : n ≤ issued s) : salePart s n ≤ salePot s n := by
   unfold salePart; split
+  · exact Nat.zero_le _
+  split
   · exact Nat.le_refl _
   · rw [Nat.mul_comm]; exact share_of_reserve n _ _ h
 
 theorem supply_issued {s : State} (h : Price s) : s.supply ≤ issued s := by
   have := h.total; unfold issued; omega
 
-theorem extraCapital_le (s : State) : extraCapital s ≤ s.pot + s.poolPart ∧ extraCapital s ≤ s.supply - s.target :=
-  ⟨Nat.min_le_left _ _, Nat.min_le_right _ _⟩
+theorem extraCapital_le (s : State) : extraCapital s ≤ s.pot + s.poolPart ∧ extraCapital s ≤ s.supply - s.target := by
+  unfold extraCapital; omega
 
 /-! ### Every step preserves the invariants -/
 
@@ -515,24 +536,22 @@ theorem ledger_sell {s : State} (h : Ledger s) (signer who dest n : Nat) (ho : s
   have h1 := h.fees; have h2 := h.feeEscrow; have h0 := h.ownerless
   have h3 := potShare_le s (saleFee s (saleOut s n)) h.carry
   have h4 := salePart_le s n hn
-  have h5 : n = s.supply → salePart s n = salePot s n := fun e => by simp [salePart, e]
-  unfold feesOwed feesKept at *
-  unfold salePot at h4 h5
-  constructor
-  · simp only [sold, feesKept, leftBehind, salePot]
+  have sum : (sold s signer who dest n).buffer + (sold s signer who dest n).pot + (sold s signer who dest n).poolPart
+      + (if n = s.supply ∧ s.overtaken = true then s.buffer + s.poolPart + (salePot s n - salePart s n) else 0)
+      = s.buffer + s.poolPart + (salePot s n - salePart s n) := by
+    simp only [sold]
     by_cases e : n = s.supply
-    · subst e
-      have h6 := h5 rfl
-      cases s.overtaken <;> simp only [true_and, ite_true, ite_false, reduceCtorEq] <;> omega
+    · cases s.overtaken <;> simp [e] <;> omega
     · simp only [e, false_and, ite_false]; omega
+  unfold feesOwed feesKept at *
+  unfold salePot at h4 sum
+  constructor
+  · simp only [sold, feesKept, salePot] at sum ⊢
+    omega
   · simp only [sold]; omega
   · exact nextCarry_lt _ _
-  · simp only [sold, feesOwed, feesKept, leftBehind, salePot]
-    by_cases e : n = s.supply
-    · subst e
-      have h6 := h5 rfl
-      cases s.overtaken <;> simp only [true_and, ite_true, ite_false, reduceCtorEq] <;> omega
-    · simp only [e, false_and, ite_false]; omega
+  · simp only [sold, feesOwed, feesKept, salePot] at sum ⊢
+    omega
   · intro _; simp only [sold]; omega
   · intro hq; simp [sold, ho] at hq
   · intro hq; simp [sold, ho] at hq
@@ -590,55 +609,85 @@ theorem buyNet_room (s : State) (wanted : Nat) : buyNet s wanted ≤ s.target - 
 theorem price_buy {s : State} (h : Price s) (payer who n : Nat) (hn : n ≤ s.target - s.reserve)
     (hv : buyShares s n < s.virtualShares) : Price (bought s payer who n) := by
   have hq := h.quote; have ht := h.total; have hr := h.reserve
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [bought]; omega
   · simp only [bought]; omega
   · simp only [bought]; omega
-  · simp only [bought, buyShares]
-    exact Nat.le_trans h.product (product_grows _ _ _)
+  · intro hf
+    replace hf : s.fair = false := hf
+    simp only [bought, buyShares, hf, Bool.false_eq_true, ite_false]
+    exact Nat.le_trans (h.product hf) (product_grows _ _ _)
+  · intro hf
+    replace hf : s.fair = true := hf
+    have h1 := h.issued hf
+    have h2 : buyShares s n = n * fairShares := by simp [buyShares, hf]
+    simp only [bought, h2]
+    unfold fairShares at *
+    omega
   · simp only [bought]; omega
 
-/-- At most a twentieth of the virtual shares is ever sold, whatever is burned outside. -/
-theorem virtual_shares_floor {s : State} (h : Price s) (ht : 0 < s.target) : 3800 * s.target ≤ s.virtualShares := by
-  have hq : s.virtualQuote ≤ 20 * s.target := by
-    have := h.quote; have := h.reserve; unfold quoteMult at *; omega
-  have h1 := Nat.le_trans h.product (Nat.mul_le_mul_right s.virtualShares hq)
-  have e1 : quoteMult * s.target * (sharesMult * s.target) = s.target * (76000 * s.target) := by
-    unfold quoteMult sharesMult
-    rw [Nat.mul_comm 19, Nat.mul_assoc, ← Nat.mul_assoc 19]
-  have e2 : 20 * s.target * s.virtualShares = s.target * (20 * s.virtualShares) := by
-    rw [Nat.mul_comm 20, Nat.mul_assoc]
-  rw [e1, e2] at h1
-  have := Nat.le_of_mul_le_mul_left h1 ht
-  omega
+/-- At most a tenth of the virtual shares is ever sold, whatever is burned outside. -/
+theorem virtual_shares_floor {s : State} (h : Price s) (ht : 0 < s.target) : 1800 * s.target ≤ s.virtualShares := by
+  have hr := h.reserve
+  cases hk : s.fair
+  · have hq : s.virtualQuote ≤ 10 * s.target := by
+      have := h.quote; unfold quoteMult at *; omega
+    have h1 := Nat.le_trans (h.product hk) (Nat.mul_le_mul_right s.virtualShares hq)
+    have e1 : quoteMult * s.target * (sharesMult * s.target) = s.target * (18000 * s.target) := by
+      unfold quoteMult sharesMult
+      rw [Nat.mul_comm 9, Nat.mul_assoc, ← Nat.mul_assoc 9]
+    have e2 : 10 * s.target * s.virtualShares = s.target * (10 * s.virtualShares) := by
+      rw [Nat.mul_comm 10, Nat.mul_assoc]
+    rw [e1, e2] at h1
+    have := Nat.le_of_mul_le_mul_left h1 ht
+    omega
+  · have := h.issued hk
+    unfold sharesMult fairShares at this
+    omega
 
-/-- A purchase of `n` atoms net mints at least 190 share atoms for each of them. -/
+/-- A purchase of `n` atoms net mints at least 180 share atoms for each of them. -/
 theorem minted_floor {s : State} (h : Price s) (ht : 0 < s.target) (n : Nat) (hn : n ≤ s.target - s.reserve) :
-    190 * n ≤ buyShares s n := by
+    180 * n ≤ buyShares s n := by
   have hf := virtual_shares_floor h ht
   have hq := h.quote; have hr := h.reserve
   unfold quoteMult at hq
   unfold buyShares
+  split
+  · unfold fairShares; omega
   rw [Nat.le_div_iff_mul_le (by omega)]
-  calc 190 * n * (s.virtualQuote + n) = n * (190 * (s.virtualQuote + n)) := by
-        rw [Nat.mul_comm 190 n, Nat.mul_assoc]
+  calc 180 * n * (s.virtualQuote + n) = n * (180 * (s.virtualQuote + n)) := by
+        rw [Nat.mul_comm 180 n, Nat.mul_assoc]
     _ ≤ n * s.virtualShares := Nat.mul_le_mul_left n (by omega)
 
 /-- A purchase never mints all virtual shares. -/
-theorem minted_below {s : State} (h : Price s) (ht : 0 < s.target) (n : Nat) : buyShares s n < s.virtualShares := by
+theorem minted_below {s : State} (h : Price s) (ht : 0 < s.target) (n : Nat) (hn : n ≤ s.target - s.reserve) :
+    buyShares s n < s.virtualShares := by
   have hq : 0 < s.virtualQuote := by have := h.quote; unfold quoteMult at this; omega
+  have hf := virtual_shares_floor h ht
+  have hr := h.reserve
   unfold buyShares
+  split
+  · unfold fairShares; omega
   rw [Nat.div_lt_iff_lt_mul (by omega), Nat.mul_comm s.virtualShares]
   exact Nat.mul_lt_mul_of_pos_right (by omega) h.shares
 
-/-- A sale by formula leaves the opening quote in the path, so it never takes more than the reserve. -/
+/-- A sale leaves the opening quote in the path of a bonding curve, and takes a two-hundredth of the shares in a fair
+    launch, so it never takes more than the reserve. -/
 theorem sale_in_reserve {s : State} (h : Price s) (n : Nat) (hn : n ≤ s.supply) : saleOut s n ≤ s.reserve := by
   unfold saleOut; split
   · exact Nat.le_refl _
-  · have hv := h.shares
+  split
+  · rename_i hk
+    have h1 := h.issued hk
+    have h2 := h.total
+    unfold sharesMult fairShares at *
+    omega
+  · rename_i hk
+    replace hk : s.fair = false := by simpa using hk
+    have hv := h.shares
     have hw : s.virtualShares + n ≤ sharesMult * s.target := Nat.le_trans (Nat.add_le_add_left hn _) h.total
     have h1 : quoteMult * s.target * (s.virtualShares + n) ≤ s.virtualQuote * s.virtualShares :=
-      Nat.le_trans (Nat.mul_le_mul_left _ hw) h.product
+      Nat.le_trans (Nat.mul_le_mul_left _ hw) (h.product hk)
     have h2 : n * s.virtualQuote / (s.virtualShares + n) * (s.virtualShares + n) ≤ n * s.virtualQuote := Nat.div_mul_le_self _ _
     have h3 : (quoteMult * s.target + n * s.virtualQuote / (s.virtualShares + n)) * (s.virtualShares + n)
         ≤ s.virtualQuote * (s.virtualShares + n) := by
@@ -652,7 +701,8 @@ theorem sale_in_reserve {s : State} (h : Price s) (n : Nat) (hn : n ≤ s.supply
 theorem price_restart (s : State) (u : State) (ht : 0 < s.target) (hq : u.virtualQuote = quoteMult * s.target)
     (hv : u.virtualShares = sharesMult * s.target) (hr : u.reserve = 0) (hu : u.target = s.target) (hs : u.supply = 0) :
     Price u := by
-  refine ⟨by rw [hq, hr, hu, Nat.add_zero], ?_, by rw [hv, hs, hu]; exact Nat.le_refl _, by rw [hq, hv, hu]; exact Nat.le_refl _, by omega⟩
+  refine ⟨by rw [hq, hr, hu, Nat.add_zero], ?_, by rw [hv, hs, hu]; exact Nat.le_refl _,
+    fun _ => by rw [hq, hv, hu]; exact Nat.le_refl _, fun _ => by rw [hv, hu]; exact Nat.le_add_right _ _, by omega⟩
   rw [hv]; exact Nat.mul_pos (by decide) ht
 
 theorem price_sell {s : State} (h : Price s) (ht0 : 0 < s.target) (signer who dest n : Nat) (hn : n ≤ s.supply)
@@ -661,18 +711,28 @@ theorem price_sell {s : State} (h : Price s) (ht0 : 0 < s.target) (signer who de
   by_cases hs : n = s.supply
   · have he : saleOut s n = s.reserve := by simp [saleOut, hs]
     exact price_restart s _ ht0 (by simp [sold, hs]) (by simp [sold, hs]) (by simp [sold, he]) rfl (by simp [sold, hs])
-  · have hg := product_grows s.virtualShares s.virtualQuote n
-    rw [Nat.mul_comm (s.virtualShares + n), Nat.mul_comm s.virtualShares s.virtualQuote] at hg
-    refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · simp only [sold, hs, ite_false]; omega
     · simp only [sold, hs, ite_false]; omega
     · simp only [sold, hs, ite_false]; omega
-    · simp only [sold, saleOut, hs, ite_false]
-      exact Nat.le_trans h.product hg
+    · intro hk
+      replace hk : s.fair = false := hk
+      have hg := product_grows s.virtualShares s.virtualQuote n
+      rw [Nat.mul_comm (s.virtualShares + n), Nat.mul_comm s.virtualShares s.virtualQuote] at hg
+      simp only [sold, saleOut, hs, hk, Bool.false_eq_true, ite_false]
+      exact Nat.le_trans (h.product hk) hg
+    · intro hk
+      replace hk : s.fair = true := hk
+      have h1 := h.issued hk
+      have h2 : saleOut s n = n / fairShares := by simp [saleOut, hs, hk]
+      simp only [sold, hs, ite_false, h2]
+      rw [h2] at ho
+      unfold fairShares at *
+      omega
     · simp only [sold]; omega
 
-theorem price_start (now : Int) (target feeBps : Nat) (h : 0 < target) : Price (start now target feeBps) :=
-  price_restart (start now target feeBps) _ h rfl rfl rfl rfl rfl
+theorem price_start (now : Int) (target feeBps : Nat) (fair : Bool) (h : 0 < target) : Price (start now target feeBps fair) :=
+  price_restart (start now target feeBps fair) _ h rfl rfl rfl rfl rfl
 
 /-! The balances of the holders -/
 
@@ -696,7 +756,7 @@ theorem balanced_sell {s : State} (h : Balanced s) (signer who dest n : Nat) (hn
     simp only [List.map_cons, List.sum_cons] at this
     rw [sum_upd_other _ _ _ _ hm]; omega
 
-theorem balanced_start (now : Int) (target feeBps : Nat) : Balanced (start now target feeBps) := by
+theorem balanced_start (now : Int) (target feeBps : Nat) (fair : Bool) : Balanced (start now target feeBps fair) := by
   have h : ∀ l : List Nat, (l.map fun _ => 0).sum = 0 := by
     intro l
     induction l with
@@ -717,10 +777,10 @@ theorem bufferFor_mono {a b : Nat} (h : a ≤ b) : bufferFor a ≤ bufferFor b :
 
 theorem restart_issued (s : State) : issued (restart s) = 0 := by simp [issued, restart]
 
-theorem inv_start (now : Int) (target feeBps : Nat) (h : ValidTerms target feeBps) :
-    Inv target feeBps (start now target feeBps) := by
-  refine ⟨rfl, rfl, ?_, fun _ => price_start now target feeBps (by have := h.target; omega), fun _ => by simp [start, bufferFor],
-    fun _ => Nat.zero_le _, by simp [start], fun _ => rfl, balanced_start now target feeBps, rfl⟩
+theorem inv_start (now : Int) (target feeBps : Nat) (fair : Bool) (h : ValidTerms target feeBps) :
+    Inv target feeBps (start now target feeBps fair) := by
+  refine ⟨rfl, rfl, ?_, fun _ => price_start now target feeBps fair (by have := h.target; omega), fun _ => by simp [start, bufferFor],
+    fun _ => Nat.zero_le _, by simp [start], fun _ => rfl, balanced_start now target feeBps fair, rfl, fun _ => rfl⟩
   exact ⟨rfl, rfl, Nat.zero_lt_succ 4, Nat.le_refl _, fun _ => ⟨Nat.le_refl _, rfl, rfl⟩, by simp [start], by simp [start], by simp [start]⟩
 
 theorem inv_step {target feeBps : Nat} (hv : ValidTerms target feeBps) {s t : State} (h : Inv target feeBps s)
@@ -731,11 +791,14 @@ theorem inv_step {target feeBps : Nat} (hv : ValidTerms target feeBps) {s t : St
   | buy payer who wanted spend hb =>
     have ho := hb.phase
     refine ⟨hT, hF, ledger_buy h.ledger payer who _ ho, fun _ => price_buy (h.price (.inl ho)) payer who _ (buyNet_room s wanted) hb.left,
-      fun _ => ?_, fun _ => Nat.min_le_right _ _, ?_, ?_, balanced_buy h.balanced payer who _, h.mint⟩
+      fun _ => ?_, fun _ => Nat.le_trans (Nat.min_le_right _ _) ?_, ?_, ?_, balanced_buy h.balanced payer who _, h.mint, fun hk => ?_⟩
     · have hc := fee_covers s.reserve (buyNet s wanted) s.feeBps (by have := hv.fee; omega)
       have hb := h.buffer (.inl ho)
       simp only [bought, buyBuffer, buyFee]
       omega
+    · unfold buyCap; split
+      · exact Nat.zero_le _
+      · exact Nat.le_refl _
     · intro hq
       simp only [bought] at hq ⊢
       split at hq
@@ -746,10 +809,12 @@ theorem inv_step {target feeBps : Nat} (hv : ValidTerms target feeBps) {s t : St
       split at hq
       · cases hq
       · rename_i hc; rw [ite_eq_right hc]; exact h.thawed ho
+    · replace hk : s.fair = true := hk
+      simp [bought, buyCap, hk]
   | sell signer who dest n ho h0 hn hh hm hout he =>
     refine ⟨hT, hF, ledger_sell h.ledger signer who dest n ho (Nat.le_trans hn (supply_issued (h.price (.inl ho)))),
       fun _ => price_sell (h.price (.inl ho)) htpos signer who dest n hn hout, fun _ => ?_, fun _ => ?_, by simp [sold, ho],
-      fun _ => h.thawed ho, balanced_sell h.balanced signer who dest n hh, h.mint⟩
+      fun _ => h.thawed ho, balanced_sell h.balanced signer who dest n hh, h.mint, fun hk => ?_⟩
     · by_cases e : n = s.supply
       · simp [sold, e, saleOut, bufferFor]
       · have hb := h.buffer (.inl ho)
@@ -759,22 +824,28 @@ theorem inv_step {target feeBps : Nat} (hv : ValidTerms target feeBps) {s t : St
     · by_cases e : n = s.supply
       · simp [sold, e]
       · simp only [sold, e, ite_false, issued]
-        exact Nat.min_le_right _ _
+        refine Nat.le_trans (Nat.min_le_right _ _) ?_
+        unfold saleCap; split
+        · exact Nat.zero_le _
+        · exact Nat.le_refl _
+    · replace hk : s.fair = true := hk
+      simp [sold, saleCap, hk]
   | reopen hf hd =>
     have hw := h.price (.inr hf)
-    exact ⟨hT, hF, ledger_reopen h.ledger hf, fun _ => ⟨hw.1, hw.2, hw.3, hw.4, hw.5⟩, fun _ => h.buffer (.inr hf),
+    exact ⟨hT, hF, ledger_reopen h.ledger hf, fun _ => ⟨hw.1, hw.2, hw.3, hw.4, hw.5, hw.6⟩, fun _ => h.buffer (.inr hf),
       fun _ => h.cap (.inr hf), by simp [reopenedState],
-      fun _ => rfl, h.balanced, h.mint⟩
+      fun _ => rfl, h.balanced, h.mint, h.flat⟩
   | recovery ho hs he =>
     exact ⟨hT, hF, ledger_recovery h.ledger ho, fun _ => price_restart s _ htpos rfl rfl rfl rfl hs,
-      fun _ => by simp [recovered, restart, bufferFor], fun _ => Nat.zero_le _, by simp [recovered, restart], fun _ => rfl, h.balanced, h.mint⟩
+      fun _ => by simp [recovered, restart, bufferFor], fun _ => Nat.zero_le _, by simp [recovered, restart], fun _ => rfl, h.balanced, h.mint,
+      fun _ => rfl⟩
   | sweep hp he hfe =>
-    refine ⟨hT, hF, ledger_sweep h.ledger hp, fun ht => ?_, h.buffer, h.cap, h.frozen, h.thawed, h.balanced, h.mint⟩
+    refine ⟨hT, hF, ledger_sweep h.ledger hp, fun ht => ?_, h.buffer, h.cap, h.frozen, h.thawed, h.balanced, h.mint, h.flat⟩
     have hw := h.price ht
-    exact ⟨hw.1, hw.2, hw.3, hw.4, hw.5⟩
+    exact ⟨hw.1, hw.2, hw.3, hw.4, hw.5, hw.6⟩
   | handover hp hf hs he hd hfe =>
     exact ⟨hT, hF, ledger_handover h.ledger hp hf hs hd, by simp [handedOver], by simp [handedOver], by simp [handedOver], by simp [handedOver],
-      by simp [handedOver], h.balanced, h.mint⟩
+      by simp [handedOver], h.balanced, h.mint, fun _ => rfl⟩
   | outside _ o =>
     have hl := ledger_outside h.ledger o
     obtain ⟨same, -, -, hb, hbal, -, -⟩ := o
@@ -786,12 +857,15 @@ theorem inv_step {target feeBps : Nat} (hv : ValidTerms target feeBps) {s t : St
     have hpt : t.pot = s.pot := by rw [same]
     have hvq : t.virtualQuote = s.virtualQuote := by rw [same]
     have hvs : t.virtualShares = s.virtualShares := by rw [same]
-    refine ⟨by omega, by omega, hl, fun hp => ?_, fun hp => ?_, fun hp => ?_, fun hp => ?_, fun hp => ?_, hbal, by rw [same]; exact h.mint⟩
+    have hkd : t.fair = s.fair := by rw [same]
+    refine ⟨by omega, by omega, hl, fun hp => ?_, fun hp => ?_, fun hp => ?_, fun hp => ?_, fun hp => ?_, hbal, by rw [same]; exact h.mint,
+      fun hk => by rw [hpt]; exact h.flat (hkd ▸ hk)⟩
     · rw [hph] at hp
       have hw := h.price hp
       have := (hb hp).1; have := hw.total
       exact ⟨by rw [hvq, ht2, hrv]; exact hw.quote, by rw [hvs]; exact hw.shares, by rw [hvs, ht2]; omega,
-        by rw [hvq, ht2, hvs]; exact hw.product, by rw [ht2, hrv]; exact hw.reserve⟩
+        fun hk => by rw [hvq, ht2, hvs]; exact hw.product (hkd ▸ hk), fun hk => by rw [hvs, ht2, hrv]; exact hw.issued (hkd ▸ hk),
+        by rw [ht2, hrv]; exact hw.reserve⟩
     · rw [hph] at hp
       rw [hrv, hfh]; exact h.buffer hp
     · rw [hph] at hp
@@ -802,12 +876,12 @@ theorem inv_step {target feeBps : Nat} (hv : ValidTerms target feeBps) {s t : St
 theorem inv_finalized {target feeBps : Nat} {s : State} (h : Inv target feeBps s) (c : CanFinalize s) :
     Inv target feeBps (finalized s) :=
   ⟨h.target, h.fee, ledger_finalized h.ledger c.phase, by simp [finalized], by simp [finalized], by simp [finalized], by simp [finalized],
-    by simp [finalized], h.balanced, h.mint⟩
+    by simp [finalized], h.balanced, h.mint, h.flat⟩
 
 theorem inv_reachable {target feeBps : Nat} (hv : ValidTerms target feeBps) {s : State}
     (h : Reachable target feeBps s) : Inv target feeBps s := by
   induction h with
-  | start now => exact inv_start now target feeBps hv
+  | start now fair => exact inv_start now target feeBps fair hv
   | step _ _ _ st ih => exact inv_step hv ih st
   | finalize _ _ c ih => exact inv_finalized ih c
 
@@ -1062,8 +1136,15 @@ theorem round_trip_reserve (s : State) (payer who n : Nat) (hs : 0 < s.supply �
     have : buyShares s n = s.supply + buyShares s n := he
     rcases hs with h | h <;> omega
   · rw [ite_eq_right he]
+    show (if s.fair then buyShares s n / fairShares else _) ≤ n
+    split
+    · rename_i hk
+      simp [buyShares, hk, fairShares]
+    rename_i hk
+    replace hk : s.fair = false := by simpa using hk
     show buyShares s n * (s.virtualQuote + n) / (s.virtualShares - buyShares s n + buyShares s n) ≤ n
-    have h1 : buyShares s n * (s.virtualQuote + n) ≤ n * s.virtualShares := Nat.div_mul_le_self _ _
+    have h1 : buyShares s n * (s.virtualQuote + n) ≤ n * s.virtualShares := by
+      simp only [buyShares, hk, Bool.false_eq_true, ite_false]; exact Nat.div_mul_le_self _ _
     have h2 : s.virtualShares - buyShares s n + buyShares s n = s.virtualShares := by omega
     rw [h2]
     apply Nat.div_le_of_le_mul
@@ -1083,6 +1164,13 @@ theorem th27_round_trip {s : State} (w : Price s) (hc : s.carry < protocolParts)
     (hs : 0 < s.supply ∨ s.reserve = 0) (hv : buyShares s n < s.virtualShares) :
     saleTotal (bought s payer who n) (buyShares s n) ≤ buyCost s n := by
   have h1 := round_trip_reserve s payer who n hs hv
+  cases hk : s.fair
+  case true =>
+    have h0 : salePart (bought s payer who n) (buyShares s n) = 0 := by
+      unfold salePart
+      exact ite_eq_left (show (bought s payer who n).fair = true from hk)
+    unfold saleTotal buyCost
+    rw [h0]; omega
   have h2 := potShare_le s (buyFee s n - buyBuffer s n) hc
   have h3 := potShare_le (bought s payer who n) (saleFee (bought s payer who n) (saleOut (bought s payer who n) (buyShares s n))) (nextCarry_lt _ _)
   have h4 := saleFee_le (bought s payer who n) (saleOut (bought s payer who n) (buyShares s n))
@@ -1108,13 +1196,14 @@ theorem th27_round_trip {s : State} (w : Price s) (hc : s.carry < protocolParts)
         rcases hs with h | h
         · omega
         · intro _
-          have hq := w.quote; have hpr := w.product
+          have hq := w.quote; have hpr := w.product hk
           rw [hq, h, Nat.add_zero] at hpr
           have t0 : 0 < quoteMult * s.target := by
             unfold issued sharesMult at z; unfold quoteMult; omega
           have := Nat.le_of_mul_le_mul_left hpr t0
           unfold issued at z; omega
-      unfold salePart; rw [ite_eq_right e, after]
+      unfold salePart
+      rw [ite_eq_right (show ¬(bought s payer who n).fair = true by simp [bought, hk]), ite_eq_right e, after]
       refine Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul_right _ pot')) (entry_covers _ _ _ _ _ ?_)
       unfold buyEntry; rw [ite_eq_right z]
       exact ceilDiv_ge _ _ (by omega)
@@ -1131,13 +1220,21 @@ theorem th27_entry_bound {target feeBps : Nat} (hv : ValidTerms target feeBps) {
   have w := hi.price (.inl hp)
   have hc := hi.cap (.inl hp)
   have ht : 0 < s.target := by have := hv.target; have := hi.target; omega
+  cases hk : s.fair
+  case true =>
+    have h0 := hi.flat hk
+    unfold buyEntry; split
+    · exact Nat.zero_le _
+    · rw [h0, Nat.zero_mul]
+      exact Nat.le_trans (by unfold ceilDiv; rw [Nat.div_eq_of_lt (by omega)]; exact Nat.le_refl _) (Nat.zero_le _)
   unfold buyEntry; split
   · exact Nat.zero_le _
   · rename_i z
     apply ceilDiv_le _ _ _ (by omega)
     -- The new shares cost at least the opening price.
     have price : buyShares s n * quoteMult ≤ n * sharesMult := by
-      have h1 : buyShares s n * (s.virtualQuote + n) ≤ n * s.virtualShares := Nat.div_mul_le_self _ _
+      have h1 : buyShares s n * (s.virtualQuote + n) ≤ n * s.virtualShares := by
+        simp only [buyShares, hk, Bool.false_eq_true, ite_false]; exact Nat.div_mul_le_self _ _
       have h2 : buyShares s n * (quoteMult * s.target) ≤ n * (sharesMult * s.target) :=
         Nat.le_trans (Nat.mul_le_mul_left _ (by have := w.quote; omega))
           (Nat.le_trans h1 (Nat.mul_le_mul_left _ (by have := w.total; omega)))
@@ -1170,7 +1267,7 @@ structure AtOpening (s : State) : Prop where
   supply : s.supply = 0
   bound : s.bound = 0
 
-theorem start_at_opening (now : Int) (target feeBps : Nat) : AtOpening (start now target feeBps) :=
+theorem start_at_opening (now : Int) (target feeBps : Nat) (fair : Bool) : AtOpening (start now target feeBps fair) :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- The sale of the last shares, whoever sells and whatever was burned before. -/
@@ -1200,10 +1297,10 @@ theorem th27_sale_pays_the_seller {target feeBps : Nat} (hv : ValidTerms target 
   omega
 
 /-- The seller of the last shares receives the whole reserve less the sale fee, which is less than the reserve unless
-    that is zero, and the whole pot with the pot's share of that fee. Nothing stays in the pot. -/
+    that is zero, and on a bonding curve the whole pot with the pot's share of that fee. Nothing stays in the pot. -/
 theorem th27_last_seller_receives_the_reserve (s : State) (signer who dest : Nat) :
     (sold s signer who dest s.supply).quoteHeld dest =
-      s.quoteHeld dest + (s.reserve - saleFee s s.reserve + (s.pot + potShare s (saleFee s s.reserve))) ∧
+      s.quoteHeld dest + (s.reserve - saleFee s s.reserve + (if s.fair then 0 else s.pot + potShare s (saleFee s s.reserve))) ∧
     (sold s signer who dest s.supply).pot = 0 ∧ (0 < s.reserve → saleFee s s.reserve < s.reserve) := by
   refine ⟨by simp [sold, upd, saleOut, saleTotal, salePart, salePot], by simp [sold], fun h => ?_⟩
   unfold saleFee; split <;> omega
@@ -1245,7 +1342,7 @@ theorem empty_accepts {s : State} (hp : s.phase = .opened) (hr : s.reserve = 0) 
   have hm := minted_floor h ht s.target (by omega)
   refine ⟨s.target, buyCost s s.target, hp, by omega, .inr hr, by omega, ?_, ?_, ?_, by omega, .inr hc⟩
   · rw [hn]; omega
-  · rw [hn]; exact minted_below h ht _
+  · rw [hn]; exact minted_below h ht _ (by omega)
   · rw [hn]; exact Nat.le_refl _
 
 /-- The purchase that completes the target freezes a curve that was not reopened, so also an emptied
@@ -1274,7 +1371,7 @@ theorem other_accounts_may_burn {s : State} (signer who dest n : Nat) {k by_ amo
 def LastSale (accounts : List Nat) (sign dest : Nat → Nat) (n : Nat) (s t : State) : Prop :=
   ∃ u k, Steps n s u ∧ Step u t ∧ k ∈ accounts ∧ 0 < u.supply ∧ u.held k = u.supply ∧
     MayBurn u (sign k) k u.supply ∧ t = sold u (sign k) k (dest k) u.supply ∧
-    t.quoteHeld (dest k) = u.quoteHeld (dest k) + (u.reserve - saleFee u u.reserve + (u.pot + potShare u (saleFee u u.reserve)))
+    t.quoteHeld (dest k) = u.quoteHeld (dest k) + (u.reserve - saleFee u u.reserve + (if u.fair then 0 else u.pot + potShare u (saleFee u u.reserve)))
 
 /-- An owner whom the Token program refuses because the account names the owner itself as delegate
     with too small an approval revokes it first. That is an instruction of the Token program, after
@@ -1371,11 +1468,11 @@ theorem th7_no_holders {target feeBps : Nat} (hv : ValidTerms target feeBps) {s 
   obtain ⟨st, hacc⟩ := recovery_accepts hv (inv_reachable hv hr) hu (by omega)
   exact ⟨a + 1, _, by omega, steps_append h1 (.succ 0 _ _ _ st (.zero _)), th27_recovery_restores_the_opening (by omega), hacc⟩
 
-/-- The product of the virtual amounts never falls below its opening value, and at least 3,800
+/-- The product of the virtual amounts never falls below its opening value, and at least 1,800
     virtual shares per atom of the target are left. -/
 theorem th7_price_path_bounds {target feeBps : Nat} (hv : ValidTerms target feeBps) {s : State}
     (h : Reachable target feeBps s) (hp : s.phase = .opened ∨ s.phase = .frozen) :
-    quoteMult * target * (sharesMult * target) ≤ s.virtualQuote * s.virtualShares ∧ 3800 * target ≤ s.virtualShares ∧
+    (s.fair = false → quoteMult * target * (sharesMult * target) ≤ s.virtualQuote * s.virtualShares) ∧ 1800 * target ≤ s.virtualShares ∧
     s.virtualShares + s.supply ≤ sharesMult * target := by
   have hi := inv_reachable hv h
   have hw := hi.price hp
@@ -1445,10 +1542,10 @@ theorem th30_reserve_stays {target feeBps : Nat} (hv : ValidTerms target feeBps)
 
 /-! ### TH-31: what a purchase mints -/
 
-/-- An accepted purchase of `n` atoms net mints at least `190 x n` share atoms. -/
+/-- An accepted purchase of `n` atoms net mints at least `180 x n` share atoms. -/
 theorem th31_minted_per_quote_atom {target feeBps : Nat} (hv : ValidTerms target feeBps) {s : State}
     (h : Reachable target feeBps s) (hp : s.phase = .opened) (wanted : Nat) :
-    190 * buyNet s wanted ≤ buyShares s (buyNet s wanted) := by
+    180 * buyNet s wanted ≤ buyShares s (buyNet s wanted) := by
   have hi := inv_reachable hv h
   exact minted_floor (hi.price (.inl hp)) (by have := hv.target; have := hi.target; omega) _ (buyNet_room s wanted)
 
@@ -1459,7 +1556,7 @@ theorem th31_share_conditions_hold {target feeBps : Nat} (hv : ValidTerms target
   have hi := inv_reachable hv h
   have ht : 0 < s.target := by have := hv.target; have := hi.target; omega
   have := minted_floor (hi.price (.inl hp)) ht n hn
-  exact ⟨by omega, minted_below (hi.price (.inl hp)) ht n⟩
+  exact ⟨by omega, minted_below (hi.price (.inl hp)) ht n hn⟩
 
 /-- Steps in which purchases into the share accounts of `group` raise the reserve by `net` atoms
     together and none of these accounts ever has fewer shares after a step than before it. What all others do is free. -/
@@ -1487,7 +1584,7 @@ theorem kept_reachable {target feeBps : Nat} {group : List Nat} {net : Nat} {s t
 
 theorem kept_minted {target feeBps : Nat} (hv : ValidTerms target feeBps) {group : List Nat} (hg : group.Nodup) {net : Nat}
     {s t : State} (k : Kept group net s t) (h : Reachable target feeBps s) :
-    (group.map s.held).sum + 190 * net ≤ (group.map t.held).sum := by
+    (group.map s.held).sum + 180 * net ≤ (group.map t.held).sum := by
   induction k with
   | done => exact Nat.le_refl _
   | buys _ payer who wanted spend s _ hm hb _ ih =>
@@ -1501,15 +1598,15 @@ theorem kept_minted {target feeBps : Nat} (hv : ValidTerms target feeBps) {group
     have h2 := sum_mono s.held t.held group hk
     omega
 
-/-- Purchases of together at least `ceil(target / 190)` net whose shares are kept give at least as
+/-- Purchases of together at least `ceil(target / 180)` net whose shares are kept give at least as
     many share atoms as the target has quote atoms, whatever is burned or sold from other accounts. -/
 theorem th31_kept_purchases_cover_the_target {target feeBps : Nat} (hv : ValidTerms target feeBps) {group : List Nat}
     (hg : group.Nodup) {net : Nat} {s t : State} (h : Reachable target feeBps s) (k : Kept group net s t)
-    (hn : ceilDiv target 190 ≤ net) : t.target ≤ t.supply := by
+    (hn : ceilDiv target 180 ≤ net) : t.target ≤ t.supply := by
   have hi := inv_reachable hv (kept_reachable k h)
   have h1 := kept_minted hv hg k h
   have h2 := hi.balanced group hg
-  have h3 := ceilDiv_ge target 190 (by decide)
+  have h3 := ceilDiv_ge target 180 (by decide)
   have h4 := hi.target
   omega
 
@@ -1678,14 +1775,16 @@ theorem th33_no_step_makes_or_loses_money {target feeBps : Nat} (hv : ValidTerms
   | sell signer who dest n hp _ hn _ _ hr he =>
     have h3 := potShare_le s (saleFee s (saleOut s n)) hc
     have h4 := salePart_le s n (Nat.le_trans hn (supply_issued (hi.price (.inl hp))))
-    have h5 : n = s.supply → salePart s n = salePot s n := fun e => by simp [salePart, e]
-    unfold salePot at h4 h5
-    simp only [sold, leftBehind, salePot]
-    by_cases e : n = s.supply
-    · subst e
-      have h6 := h5 rfl
-      cases s.overtaken <;> simp only [true_and, ite_true, ite_false, reduceCtorEq] <;> omega
-    · simp only [e, false_and, ite_false]; omega
+    have sum : (sold s signer who dest n).buffer + (sold s signer who dest n).pot + (sold s signer who dest n).poolPart
+        + (if n = s.supply ∧ s.overtaken = true then s.buffer + s.poolPart + (salePot s n - salePart s n) else 0)
+        = s.buffer + s.poolPart + (salePot s n - salePart s n) := by
+      simp only [sold]
+      by_cases e : n = s.supply
+      · cases s.overtaken <;> simp [e] <;> omega
+      · simp only [e, false_and, ite_false]; omega
+    unfold salePot at h4 sum
+    simp only [sold, salePot] at sum ⊢
+    omega
   | reopen => exact ⟨rfl, .inl rfl⟩
   | recovery hp hs he =>
     simp only [recovered, restart, leftBehind]
@@ -1701,11 +1800,12 @@ theorem th33_pot_is_capped {target feeBps : Nat} (hv : ValidTerms target feeBps)
   (inv_reachable hv h).cap hp
 
 /-- **What a handover pays.** The reserve receiver gets the target and as much of pot and part of the pool as the supply has
-    room for, the buffer receiver gets all the rest. The capital never exceeds the supply, the buffer is at least the
-    contribution, nothing stays in the counters, and both escrows fall by exactly what they pay. -/
+    room for, in a fair launch at most the curve fee rate of the target, and the buffer receiver gets all the rest. The capital
+    never exceeds the supply, the buffer is at least the contribution, nothing stays in the counters, and both escrows fall by
+    exactly what they pay. -/
 theorem th33_handover_amounts {s : State} (hf : s.reserve = s.target) (hs : s.target ≤ s.supply) (he : s.reserve ≤ s.escrow)
     (hd : bufferDue s ≤ s.buffer) (hk : feesKept s ≤ s.feeEscrow) :
-    (handedOver s).capitalPaid = s.target + min (s.pot + s.poolPart) (s.supply - s.target) ∧
+    (handedOver s).capitalPaid = s.target + min (min (s.pot + s.poolPart) (capitalLimit s)) (s.supply - s.target) ∧
     (handedOver s).capitalPaid ≤ s.supply ∧
     (handedOver s).capitalPaid + (handedOver s).bufferPaid = s.target + (s.buffer + s.pot + s.poolPart) ∧
     bufferDue s ≤ (handedOver s).bufferPaid ∧ feesKept (handedOver s) = 0 ∧
@@ -1714,5 +1814,55 @@ theorem th33_handover_amounts {s : State} (hf : s.reserve = s.target) (hs : s.ta
   have h4 := extraCapital_le s
   unfold feesKept at hk
   refine ⟨by simp only [handedOver, extraCapital]; omega, ?_, ?_, ?_, rfl, ?_⟩ <;> simp only [handedOver, feesKept] <;> omega
+
+/-! ### The fair launch
+
+    The kind is chosen at the opening and stays. In a fair launch money buys shares at one price, whoever comes when. -/
+
+/-- No instruction, and nothing outside, changes the kind of a curve. -/
+theorem kind_never_changes {s t : State} (st : Step s t) : t.fair = s.fair := by
+  cases st with
+  | outside _ o => rw [o.same]
+  | _ => rfl
+
+/-- A fair launch holds no pot and a purchase pays no entry. -/
+theorem fair_no_pot_no_entry {target feeBps : Nat} (hv : ValidTerms target feeBps) {s : State}
+    (h : Reachable target feeBps s) (hk : s.fair = true) (n : Nat) : s.pot = 0 ∧ buyEntry s n = 0 := by
+  have f := (inv_reachable hv h).flat hk
+  refine ⟨f, ?_⟩
+  unfold buyEntry; split
+  · rfl
+  · rw [f, Nat.zero_mul]
+    unfold ceilDiv
+    exact Nat.div_eq_of_lt (by omega)
+
+/-- **Equal money, equal shares.** In any two states of fair launches with one fee, a purchase of the same net amount
+    mints the same number of shares and costs the same. -/
+theorem fair_equal_money_equal_shares {target feeBps other : Nat} (hv : ValidTerms target feeBps)
+    (hw : ValidTerms other feeBps) {s t : State} (h : Reachable target feeBps s) (g : Reachable other feeBps t)
+    (hs : s.fair = true) (ht : t.fair = true) (n : Nat) : buyShares s n = buyShares t n ∧ buyCost s n = buyCost t n := by
+  refine ⟨by simp [buyShares, hs, ht], ?_⟩
+  unfold buyCost buyFee
+  rw [(fair_no_pot_no_entry hv h hs n).2, (fair_no_pot_no_entry hw g ht n).2, (inv_reachable hv h).fee,
+    (inv_reachable hw g).fee]
+
+/-- After a fair launch the fees add at most the fee rate of the target to the capital of the market. The bound is on what
+    reaches the capital at the start; the part of the pool before it counts all fees that the buffer and the protocol leave. -/
+theorem fair_fees_in_capital_within_rate {target feeBps : Nat} (hv : ValidTerms target feeBps) {s : State}
+    (h : Reachable target feeBps s) (hk : s.fair = true) : extraCapital s ≤ target * feeBps / bps := by
+  have hi := inv_reachable hv h
+  unfold extraCapital capitalLimit
+  rw [hk, ← hi.target, ← hi.fee]
+  simp only [ite_true]
+  omega
+
+/-- A trading fair launch has issued at most two hundred shares for each atom of its reserve. -/
+theorem fair_issued_within_reserve {target feeBps : Nat} (hv : ValidTerms target feeBps) {s : State}
+    (h : Reachable target feeBps s) (hk : s.fair = true) (hp : s.phase = .opened ∨ s.phase = .frozen) :
+    issued s ≤ fairShares * s.reserve := by
+  have hw := (inv_reachable hv h).price hp
+  have := hw.issued hk
+  unfold issued
+  omega
 
 end PerpUpG0004.CurveModel

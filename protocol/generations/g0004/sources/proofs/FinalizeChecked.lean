@@ -313,6 +313,10 @@ theorem checks_final {arr program : UInt64} {n : Nat} {u : Unit} {s t : SvmState
   bx x15 q15 at h
   obtain ⟨z15, shares⟩ := shares_final q15
   rw [z15] at h
+  bx xv qv at h
+  rw [reads qv] at h
+  bx xw qw at h
+  rw [reads qw] at h
   bx x16 q16 at h
   obtain ⟨z16, money⟩ := money_final q16
   rw [z16] at h
@@ -400,5 +404,62 @@ theorem finalize_checked {arr data program count : UInt64} {n : Nat} {u : Unit} 
     word 0 Crv.capitalPaid (by decide) (by decide), word 0 Crv.bufferPaid (by decide) (by decide)] at n2
   rw [us.word (acc 7 (by decide)).1 (by decide)] at n3
   exact ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, ⟨m1, m2, m3, m4⟩, ⟨by unfold held; exact n1, by unfold held; exact n2, n3⟩⟩
+
+/-! ### What the Register record takes -/
+
+theorem core_account {a owner size : UInt64} {magic : UInt32} {u : Unit} {s t : SvmState}
+    (h : requireCoreAccount a owner size magic s = .ok u t) :
+    t = s ∧ readPubkey s (a + 40) = readPubkey s owner ∧ s.readU64 (a + 80) = size ∧ s.readU32 (a + 88 + 0) = magic := by
+  unfold requireCoreAccount at h
+  obtain ⟨_, x1, p1, h1⟩ := bind_ok.mp h
+  obtain ⟨e, rfl⟩ := (pubkeyEq_ok_iff ..).mp p1
+  obtain ⟨_, x2, q1, h2⟩ := bind_ok.mp h1
+  obtain ⟨c1, rfl⟩ := require_ok.mp q1
+  subst e
+  obtain ⟨_, x3, p2, h3⟩ := bind_ok.mp h2
+  obtain ⟨rfl, rfl⟩ := load64_ok.mp p2
+  obtain ⟨_, x4, p3, h4⟩ := bind_ok.mp h3
+  obtain ⟨c2, rfl⟩ := require_ok.mp p3
+  obtain ⟨_, x5, p4, h5⟩ := bind_ok.mp h4
+  obtain ⟨rfl, rfl⟩ := load32_ok.mp p4
+  obtain ⟨c3, rfl⟩ := require_ok.mp h5
+  exact ⟨rfl, of_decide_eq_true c1, eq_of_beq c2, eq_of_beq c3⟩
+
+/-- **finalize_copies_checked.** What `finalize` copies into the Register record comes from a market and a portfolio that the
+    program of the release's DEX (account 16's owner) holds, each with the length and mark of its kind, and the price unit of
+    the data is the one that the price account of the length of a record names. -/
+theorem finalize_copies_checked {arr data : UInt64} {u : Unit} {s t : SvmState} (h : finalizeCopied arr data s = .ok u t) :
+    let a := fun i : UInt64 => s.readU64 (arr + 8 * i)
+    t = s ∧
+      readPubkey s (a 17 + 40) = readPubkey s (a 16 + 40) ∧ s.readU64 (a 17 + 80) = coreMarketSize ∧
+      s.readU32 (a 17 + 88 + 0) = coreMarketMagic ∧
+      readPubkey s (a 18 + 40) = readPubkey s (a 16 + 40) ∧ s.readU64 (a 18 + 80) = corePortfolioSize ∧
+      s.readU32 (a 18 + 88 + 0) = corePortfolioMagic ∧
+      s.readU64 (a 3 + 80) = sourceSize ∧ s.readU64 (data + 9) = (s.readU8 (a 3 + 88 + sourceUnit)).toUInt64 := by
+  intro a
+  unfold finalizeCopied at h
+  simp only [Curve.acc] at h
+  obtain ⟨_, x1, q1, h1⟩ := bind_ok.mp h
+  obtain ⟨rfl, rfl⟩ := load64_ok.mp q1
+  obtain ⟨_, x2, q2, h2⟩ := bind_ok.mp h1
+  obtain ⟨rfl, rfl⟩ := load64_ok.mp q2
+  obtain ⟨_, x3, q3, h3⟩ := bind_ok.mp h2
+  obtain ⟨rfl, o1, s1, m1⟩ := core_account q3
+  obtain ⟨_, x4, q4, h4⟩ := bind_ok.mp h3
+  obtain ⟨rfl, rfl⟩ := load64_ok.mp q4
+  obtain ⟨_, x5, q5, h5⟩ := bind_ok.mp h4
+  obtain ⟨rfl, o2, s2, m2⟩ := core_account q5
+  obtain ⟨_, x6, q6, h6⟩ := bind_ok.mp h5
+  obtain ⟨rfl, rfl⟩ := load64_ok.mp q6
+  obtain ⟨_, x7, q7, h7⟩ := bind_ok.mp h6
+  obtain ⟨rfl, rfl⟩ := load64_ok.mp q7
+  obtain ⟨_, x8, q8, h8⟩ := bind_ok.mp h7
+  obtain ⟨c1, rfl⟩ := require_ok.mp q8
+  obtain ⟨_, x9, q9, h9⟩ := bind_ok.mp h8
+  obtain ⟨rfl, rfl⟩ := load64_ok.mp q9
+  obtain ⟨_, x10, q10, h10⟩ := bind_ok.mp h9
+  obtain ⟨rfl, rfl⟩ := load8_ok.mp q10
+  obtain ⟨c2, rfl⟩ := require_ok.mp h10
+  exact ⟨rfl, o1, s1, m1, o2, s2, m2, eq_of_beq c1, eq_of_beq c2⟩
 
 end PerpUpG0004.FinalizeChecked

@@ -12,7 +12,7 @@ function moneyOf(curve, supply, head = curve.headVersion) {
   const phase = PHASES[curve.phase];
   if (!phase) throw new Error(`the curve is in phase ${curve.phase}, which exists only inside a transaction`);
   const money = {target: curve.target, curveFee: curve.feeBps, capBps: POT_CAP_BPS, epoch: BigInt(curve.epoch),
-    head, bound: curve.headVersion, overtaken: curve.overtaken === 1, reopened: curve.reopened === 1, phase, supply,
+    kind: BigInt(curve.kind),    head, bound: curve.headVersion, overtaken: curve.overtaken === 1, reopened: curve.reopened === 1, phase, supply,
     virtualShares: curve.virtualShares, reserve: curve.reserve, buffer: curve.buffer, pot: curve.pot, pool: curve.poolPart,
     protocol: curve.protocol, carry: curve.carry, ownerless: curve.ownerlessHeld};
   // Money that was sent without a purchase changes no price.

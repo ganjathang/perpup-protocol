@@ -13,9 +13,9 @@ namespace PerpUpG0004.Curve
 
 /-! Accounts: [0 payer S W, 1 curve W, 2 shareMint W, 3 escrow W, 4 feeEscrow W, 5 quote mint,
     6 token program, 7 system, 8 config, 9 mintSlot W, 10 Register program, 11 mint, 12 last
-    market record, overtaken funding curve W or system, 13 price account]. Data 104: coin @1, epoch @33, rentBase @35, rentPerByte @43,
+    market record, overtaken funding curve W or system, 13 price account]. Data 105: coin @1, epoch @33, rentBase @35, rentPerByte @43,
     slotFund @51, and the terms that the opener chose and signed: target @59, curve fee @67 and trading fee @69 in basis
-    points, the market's leverage @71 and its price account @72, as they stand in the message of the offer. The price
+    points, the market's leverage @71, its price account @72 and the kind @104, as they stand in the message of the offer. The price
     account is account 13: a curve opens only on a finished record of the price program for its coin, so that the pools
     or the Pyth account that the market will read are fixed before anybody can pay into the curve. -/
 
@@ -51,6 +51,7 @@ namespace PerpUpG0004.Curve
   SolanaM.require (trading >= TRADING_FEE_MIN_BPS && trading <= TRADING_FEE_MAX_BPS) errOpeningTerms
   let leverage ← loadU8 data 71
   SolanaM.require (leverage == 2 || leverage == 3) errOpeningTerms
+  SolanaM.require ((← loadU8 data 104) <= kindFair) errOpeningTerms
 
 /-- Account 13 is the price account that the data names, and it is a finished record of the price program for the coin:
     its owner, its length, the layout and the compiled parameters (`Policy.recordDiff`), which the program writes only
@@ -63,14 +64,14 @@ namespace PerpUpG0004.Curve
   SolanaM.require ((← Policy.recordDiff e) == 0) errSource
   SolanaM.require (← pubkeyEq (e + sourceCoin) (data + 1)) errSource
 
-/-- The offer, `sha256("PUOFFER2" || coin || target || curve fee || trading fee || leverage || price account)`, 85 bytes, from the data of the
-    instruction into `out`. Nobody hands a digest in. -/
+/-- The offer, `sha256("PUOFFER2" || coin || target || curve fee || trading fee || leverage || price account || kind)`, 86 bytes,
+    from the data of the instruction into `out`. Nobody hands a digest in. -/
 @[noinline] def offerOf (data out : Ptr) : SolanaM Unit := do
   let s ← stackAlloc 56
   storeU64 s 0 offerDomain
   part (s + 8) 0 s 8
   part (s + 8) 1 (data + 1) 32
-  part (s + 8) 2 (data + 59) 45
+  part (s + 8) 2 (data + 59) 46
   let rc ← sysSha256 (s + 8) 3 out
   SolanaM.require (rc == 0) rc
 
@@ -130,6 +131,7 @@ namespace PerpUpG0004.Curve
   storeU64 c 0 curveMagic
   storeU8 c Crv.bump (← loadU8 new New.bumps)
   storeU16 c Crv.epoch (← loadU16 data 33)
+  storeU8 c Crv.kind (← loadU8 data 104)
   pubkeyCopy (c + Crv.mint) (data + 1)
   pubkeyCopy (c + Crv.shareMint) (← keyAt arr 2)
   pubkeyCopy (c + Crv.escrow) (← keyAt arr 3)
@@ -178,11 +180,15 @@ namespace PerpUpG0004.Curve
   SolanaM.require (rc == 0) rc
 
 /-- The funding curve that lost the mint slot to this one. Its holders keep everything; once it is
-    empty it does not start again. The Register has checked the account. -/
-@[noinline] def markOvertaken (last : AccountView) (program : Ptr) : SolanaM Unit := do
+    empty it does not start again. The Register has checked that it holds the slot; a curve's account is taken only as the
+    record of an earlier epoch of this coin. -/
+@[noinline] def markOvertaken (last : AccountView) (data program : Ptr) : SolanaM Unit := do
   if ← pubkeyEq (AccountView.ownerPtr last) program then
     requireWritable last
-    storeU8 (AccountView.dataPtr last) Crv.overtaken 1
+    let d ← record last program curveSize curveMagic errCurve
+    SolanaM.require (← pubkeyEq (d + Crv.mint) (data + 1)) errCurve
+    SolanaM.require ((← loadU16 d Crv.epoch) < (← loadU16 data 33)) errCurve
+    storeU8 d Crv.overtaken 1
 
 @[noinline] def openCurve (arr data program : Ptr) : SolanaM Unit := do
   openAccounts arr data
@@ -195,6 +201,6 @@ namespace PerpUpG0004.Curve
   openCreate arr data program new
   writeCurve arr data new
   reserveSlot arr data
-  markOvertaken (← acc arr 12) program
+  markOvertaken (← acc arr 12) data program
 
 end PerpUpG0004.Curve

@@ -32,7 +32,7 @@ theorem Given.apart (g : Given x s arr n size noAlias) (b : x.Small) {i : UInt64
     instruction data, the count of accounts and the length of the data (`Sent`). `t` is the state at the end. The statements about
     `openCurve` and `finalize` are in `CurvePlace` and `CurvePhase`, and `CurveOnce` joins them. -/
 inductive Ready (x : Instr) (t : SvmState) : Prop
-  | opening {s : SvmState} {arr : UInt64} : Sent x 0 14 104 → openCurve arr x.dataAt x.programAt s = .ok () t →
+  | opening {s : SvmState} {arr : UInt64} : Sent x 0 14 105 → openCurve arr x.dataAt x.programAt s = .ok () t →
       Laid x s arr 14 → Permitted x aliasNoLastMarket 14 → Ready x t
   /-- `buy`, with the premises of `buy_pays`: the data lie beside the curve account, and its key is none of those that the calls
       may write. -/
@@ -92,8 +92,8 @@ theorem buy_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO 
       let curve := s.readU64 (arr + 8 * 1)
       let c := curve + 88
       let net := min (byteArrayReadU64 x.data 1) (s.readU64 (c + Crv.target) - s.readU64 (c + Crv.reserve))
-      let minted := UInt64.ofNat
-        (net.toNat * (s.readU64 (c + Crv.virtualShares)).toNat / (s.readU64 (c + Crv.virtualQuote) + net).toNat)
+      let minted := CurveHandlers.mintedAmount (s.readU8 (c + Crv.kind)) net (s.readU64 (c + Crv.virtualShares))
+        (s.readU64 (c + Crv.virtualQuote))
       let fee := UInt64.ofNat ((net.toNat * (s.readU64 (c + Crv.feeBps)).toNat + BPS.toNat - 1) / BPS.toNat)
       let entry := CurveRecord.entryAmount s curve minted
       s.readU8 (s.readU64 (arr + 8 * 0) + 1) ≠ 0 ∧ s.readU8 (c + Crv.phase) = phaseOpen ∧ byteArrayReadU64 x.data 17 ≤ minted ∧
@@ -124,10 +124,11 @@ theorem sell_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO
       let c := curve + 88
       let shares := byteArrayReadU64 x.data 1
       let supply := s.readU64 (s.readU64 (arr + 8 * 2) + 88 + Mint.supply)
-      let out := CurveHandlers.saleOut shares supply (s.readU64 (c + Crv.reserve)) (s.readU64 (c + Crv.virtualQuote))
-        (s.readU64 (c + Crv.virtualShares))
+      let out := CurveHandlers.saleOut (s.readU8 (c + Crv.kind)) shares supply (s.readU64 (c + Crv.reserve))
+        (s.readU64 (c + Crv.virtualQuote)) (s.readU64 (c + Crv.virtualShares))
       let fee := CurveHandlers.saleFee out (s.readU64 (c + Crv.feeBps))
-      let part := CurveRecord.partAmount (CurveRecord.potAfter s curve fee) shares supply (CurveRecord.issuedOf s curve)
+      let part := if CurveRecord.Fair s curve then 0 else
+        CurveRecord.partAmount (CurveRecord.potAfter s curve fee) shares supply (CurveRecord.issuedOf s curve)
       s.readU8 (s.readU64 (arr + 8 * 0) + 1) ≠ 0 ∧ s.readU8 (c + Crv.phase) = phaseOpen ∧
         ((out - fee).toNat + part.toNat = 0 → byteArrayRead x.data 17 = ACCEPT_ZERO) ∧
         (byteArrayReadU64 x.data 9).toNat ≤ (out - fee).toNat + part.toNat ∧
@@ -196,7 +197,8 @@ theorem reset_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_L
 
 /-- **An accepted handover, from the loader's state.** The run was the one of `handover` with fifteen different accounts, the
     recorded reserve was the target and the supply at least that, and the run has moved exactly the recorded reserve and the counted
-    fees: `extra` of them, which is pot and part of the pool up to the supply above the target, to the reserve receiver, and the
+    fees: `extra` of them, which is pot and part of the pool up to the supply above the target, and after a fair launch up to the fee
+    rate of the target (`capitalNat`), to the reserve receiver, and the
     rest to the buffer receiver, as `handover_conserves` says. The record says the same (`Paid`). -/
 theorem handover_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 30) : ∃ s arr, Laid x s arr 15 ∧ handover arr x.dataAt x.programAt s = .ok () t ∧
@@ -204,8 +206,8 @@ theorem handover_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_ME
       let c := curve + 88
       let extra := HandoverMoney.extraOf s arr
       s.readU64 (c + Crv.reserve) = s.readU64 (c + Crv.target) ∧
-        extra.toNat = min (CurveRecord.at_ s curve Crv.pot + CurveRecord.at_ s curve Crv.poolPart)
-          ((HandoverMoney.supplyAt s (HandoverMoney.nth s arr 6)).toNat - (s.readU64 (c + Crv.target)).toNat) ∧
+        extra.toNat = min (min (CurveRecord.at_ s curve Crv.pot + CurveRecord.at_ s curve Crv.poolPart)
+          (HandoverMoney.capitalNat s curve)) ((HandoverMoney.supplyAt s (HandoverMoney.nth s arr 6)).toNat - (s.readU64 (c + Crv.target)).toNat) ∧
         (s.readU64 (c + Crv.target)).toNat ≤ (HandoverMoney.supplyAt s (HandoverMoney.nth s arr 6)).toNat ∧
         (held t (HandoverMoney.nth s arr 7)).toNat = (s.readU64 (c + Crv.reserve)).toNat + extra.toNat ∧
         (held t (HandoverMoney.nth s arr 4)).toNat + (s.readU64 (c + Crv.reserve)).toNat =

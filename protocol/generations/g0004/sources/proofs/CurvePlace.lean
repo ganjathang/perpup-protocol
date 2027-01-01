@@ -2,7 +2,7 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Where a curve record stands. `openCurve` computes the offer, the digest of the coin and the five terms in its data, and creates
+  Where a curve record stands. `openCurve` computes the offer, the digest of the coin and the six terms in its data, and creates
   the record only at the canonical address of the offer and the epoch, and only where no account holds data. So an offer and an
   epoch have one place for a record, and it is filled once.
 -/
@@ -215,21 +215,22 @@ theorem uses16 {k : Nat} {p : UInt64} {s t : SvmState} (us : Uses k s t) (l : s.
   have e : (p + 1).toNat = p.toNat + 1 := plus (by simp; omega)
   simp only [SvmState.readU16, us.mem p l, us.mem (p + 1) (by omega)]
 
-/-- The 85 bytes of an offer: the mark, the coin, the target, the two fees in basis points, the leverage and the price account. -/
-def offerText (coin : Pubkey) (target : UInt64) (fee trading : UInt16) (leverage : UInt8) (price : Pubkey) : List UInt8 :=
-  u64ToLeBytes offerDomain ++ (pubkeyToBytes coin ++ (u64ToLeBytes target ++ (half fee ++ (half trading ++ (leverage :: pubkeyToBytes price)))))
+/-- The 86 bytes of an offer: the mark, the coin, the target, the two fees in basis points, the leverage, the price account and
+    the kind. -/
+def offerText (coin : Pubkey) (target : UInt64) (fee trading : UInt16) (leverage : UInt8) (price : Pubkey) (kind : UInt8) : List UInt8 :=
+  u64ToLeBytes offerDomain ++ (pubkeyToBytes coin ++ (u64ToLeBytes target ++ (half fee ++ (half trading ++ (leverage :: (pubkeyToBytes price ++ [kind]))))))
 
-/-- `offer` is the digest of a coin and five terms. -/
-def Offered (coin : Pubkey) (target : UInt64) (fee trading : UInt16) (leverage : UInt8) (price : Pubkey) (offer : Pubkey) : Prop :=
-  pubkeyToBytes offer = Sha256.hash (offerText coin target fee trading leverage price)
+/-- `offer` is the digest of a coin and six terms. -/
+def Offered (coin : Pubkey) (target : UInt64) (fee trading : UInt16) (leverage : UInt8) (price : Pubkey) (kind : UInt8) (offer : Pubkey) : Prop :=
+  pubkeyToBytes offer = Sha256.hash (offerText coin target fee trading leverage price kind)
 
-theorem Offered.one {coin j k : Pubkey} {target : UInt64} {fee trading : UInt16} {leverage : UInt8} {price : Pubkey} (a : Offered coin target fee trading leverage price j)
-    (b : Offered coin target fee trading leverage price k) : j = k := pubkeyToBytes_injective (a.trans b.symm)
+theorem Offered.one {coin j k : Pubkey} {target : UInt64} {fee trading : UInt16} {leverage : UInt8} {price : Pubkey} {kind : UInt8} (a : Offered coin target fee trading leverage price kind j)
+    (b : Offered coin target fee trading leverage price kind k) : j = k := pubkeyToBytes_injective (a.trans b.symm)
 
-/-- The last 45 bytes of the data of an opening. -/
+/-- The last 46 bytes of the data of an opening. -/
 theorem terms_bytes (s : SvmState) (p : UInt64) :
-    s.readBytes p 45 = u64ToLeBytes (s.readU64 p) ++ (half (s.readU16 (p + 8)) ++ (half (s.readU16 (p + 10)) ++
-      (s.readU8 (p + 12) :: pubkeyToBytes (readPubkey s (p + 13))))) := by
+    s.readBytes p 46 = u64ToLeBytes (s.readU64 p) ++ (half (s.readU16 (p + 8)) ++ (half (s.readU16 (p + 10)) ++
+      (s.readU8 (p + 12) :: (pubkeyToBytes (readPubkey s (p + 13)) ++ [s.readU8 (p + 45)])))) := by
   rw [← MarketUse.number_bytes, ← half_bytes, ← half_bytes, ← key_bytes]
   simp [SvmState.readBytes, UInt64.add_assoc]
 
@@ -237,7 +238,7 @@ theorem terms_bytes (s : SvmState) (p : UInt64) :
     stack. -/
 theorem offer_made {data out : UInt64} {u : Unit} {s t : SvmState} (h : offerOf data out s = .ok u t) (room : 56 ≤ s.stackSp.toNat)
     (nd : Near s data) (no : s.stackSp.toNat ≤ out.toNat ∧ out.toNat + 32 ≤ 2 ^ 63) :
-    Offered (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) (readPubkey t out) ∧
+    Offered (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) (s.readU8 (data + 104)) (readPubkey t out) ∧
       (∀ x : UInt64, s.stackSp.toNat ≤ x.toNat → (x.toNat < out.toNat ∨ out.toNat + 32 ≤ x.toNat) → t.mem x = s.mem x) ∧
       t.stackSp.toNat ≤ s.stackSp.toNat ∧ s.stackSp.toNat ≤ t.stackSp.toNat + 56 ∧ t.cpiTrace = s.cpiTrace := by
   have d1 := nd.1; have d2 := nd.2
@@ -258,16 +259,16 @@ theorem offer_made {data out : UInt64} {u : Unit} {s t : SvmState} (h : offerOf 
     exact (wrote64 z (p := a + o) (v := v) (by omega)).wide (by omega) (by omega)
   have first : Wrote a.toNat 8 w (w.writeU64 a offerDomain) := wrote64 w (by omega)
   have upper : Wrote (a.toNat + 8) 48 (w.writeU64 a offerDomain) ((((((((w.writeU64 a offerDomain).writeU64 (a + 8) a).writeU64
-      (a + 16) 8).writeU64 (a + 24) (data + 1)).writeU64 (a + 32) 32).writeU64 (a + 40) (data + 59)).writeU64 (a + 48) 45)) :=
+      (a + 16) 8).writeU64 (a + 24) (data + 1)).writeU64 (a + 32) 32).writeU64 (a + 40) (data + 59)).writeU64 (a + 48) 46)) :=
     (((((put (by decide) (by decide)).also (put (by decide) (by decide))).also (put (by decide) (by decide))).also
       (put (by decide) (by decide))).also (put (by decide) (by decide))).also (put (by decide) (by decide))
   have msg : ((((((((w.writeU64 a offerDomain).writeU64 (a + 8) a).writeU64 (a + 16) 8).writeU64 (a + 24) (data + 1)).writeU64
-      (a + 32) 32).writeU64 (a + 40) (data + 59)).writeU64 (a + 48) 45)).readSliceVec (a + 8) 3 =
-      offerText (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) := by
+      (a + 32) 32).writeU64 (a + 40) (data + 59)).writeU64 (a + 48) 46)).readSliceVec (a + 8) 3 =
+      offerText (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) (s.readU8 (data + 104)) := by
     have words : let z := ((((((((w.writeU64 a offerDomain).writeU64 (a + 8) a).writeU64 (a + 16) 8).writeU64 (a + 24)
-        (data + 1)).writeU64 (a + 32) 32).writeU64 (a + 40) (data + 59)).writeU64 (a + 48) 45))
+        (data + 1)).writeU64 (a + 32) 32).writeU64 (a + 40) (data + 59)).writeU64 (a + 48) 46))
         z.readU64 (a + 8) = a ∧ z.readU64 (a + 16) = 8 ∧ z.readU64 (a + 24) = data + 1 ∧ z.readU64 (a + 32) = 32 ∧
-        z.readU64 (a + 40) = data + 59 ∧ z.readU64 (a + 48) = 45 := by
+        z.readU64 (a + 40) = data + 59 ∧ z.readU64 (a + 48) = 46 := by
       intro z
       dsimp only [z]
       have o (k : UInt64) (l : k.toNat ≤ 48) : (a + k).toNat = a.toNat + k.toNat := plus (by omega)
@@ -279,7 +280,7 @@ theorem offer_made {data out : UInt64} {u : Unit} {s t : SvmState} (h : offerOf 
     obtain ⟨s0, s1, s2, s3, s4, s5⟩ := words
     have far {x : UInt64} {n : Nat} (l : s.stackSp.toNat ≤ x.toNat) (l' : x.toNat + n ≤ 2 ^ 64) :
         ((((((((w.writeU64 a offerDomain).writeU64 (a + 8) a).writeU64 (a + 16) 8).writeU64 (a + 24) (data + 1)).writeU64
-          (a + 32) 32).writeU64 (a + 40) (data + 59)).writeU64 (a + 48) 45)).readBytes x n = s.readBytes x n :=
+          (a + 32) 32).writeU64 (a + 40) (data + 59)).writeU64 (a + 48) 46)).readBytes x n = s.readBytes x n :=
       (far_bytes upper l' (.inr (by omega))).trans ((far_bytes first l' (.inr (by omega))).trans (MarketUse.uses_bytes us l l'))
     simp only [SvmState.readSliceVec, UInt64.add_assoc, UInt64.reduceAdd, s0, s1, s2, s3, s4, s5, UInt64.reduceToNat]
     rw [far_bytes upper (by omega) (.inl (by omega)), far (by omega) (by omega), far (by omega) (by omega),
@@ -287,7 +288,7 @@ theorem offer_made {data out : UInt64} {u : Unit} {s t : SvmState} (h : offerOf 
     simp only [offerText, UInt64.add_assoc, UInt64.reduceAdd, List.append_nil]
   have out' := (first.wide (a := a.toNat) (n := 56) (by omega) (by omega)).also (upper.wide (by omega) (by omega))
   generalize ((((((((w.writeU64 a offerDomain).writeU64 (a + 8) a).writeU64 (a + 16) 8).writeU64 (a + 24) (data + 1)).writeU64
-      (a + 32) 32).writeU64 (a + 40) (data + 59)).writeU64 (a + 48) 45)) = z at sha msg out'
+      (a + 32) 32).writeU64 (a + 40) (data + 59)).writeU64 (a + 48) 46)) = z at sha msg out'
   have spec := sysSha256_spec (a + 8) 3 out z
   have sp : z.stackSp = t.stackSp := (sha_wrote sha (by omega)).sp.symm
   have ct := (sha_wrote sha (by omega)).calls
@@ -352,7 +353,7 @@ theorem indexed_place {new target key program err : UInt64} {bump : UInt8} {inde
 theorem open_offer {data new : UInt64} {u : Unit} {k : Nat} {s v t : SvmState} (us : Uses k s v) (h : offerOf data (new + New.offer) v = .ok u t)
     (room : 56 ≤ v.stackSp.toNat) (nd : Near s data) (at_ : new.toNat = v.stackSp.toNat) (fit : new.toNat + 96 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) :
-    Offered (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72))
+    Offered (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) (s.readU8 (data + 104))
       (readPubkey t (new + New.offer)) ∧ Uses (k + 56) s t ∧ t.stackSp.toNat ≤ new.toNat := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have d1 := nd.1; have d2 := nd.2
@@ -364,10 +365,12 @@ theorem open_offer {data new : UInt64} {u : Unit} {k : Nat} {s v t : SvmState} (
   have a69 : (data + 69).toNat = data.toNat + 69 := plus (by simp; omega)
   have a71 : (data + 71).toNat = data.toNat + 71 := plus (by simp; omega)
   have a72 : (data + 72).toNat = data.toNat + 72 := plus (by simp; omega)
+  have a104 : (data + 104).toNat = data.toNat + 104 := plus (by simp; omega)
   have made := offer_made h room ⟨by omega, d2⟩ (by omega)
   obtain ⟨o, m, low, high, calls⟩ := made
   rw [us.key (by omega) (by omega), us.r64 (by omega) (by omega), uses16 us (by omega) (by omega), uses16 us (by omega) (by omega),
-    show v.readU8 (data + 71) = s.readU8 (data + 71) from us.mem _ (by omega), us.key (by omega) (by omega)] at o
+    show v.readU8 (data + 71) = s.readU8 (data + 71) from us.mem _ (by omega), us.key (by omega) (by omega),
+    show v.readU8 (data + 104) = s.readU8 (data + 104) from us.mem _ (by omega)] at o
   exact ⟨o, ⟨fun x h => (m x (by omega) (.inr (by omega))).trans (us.mem x h), by omega, by omega, calls.trans us.calls⟩, by omega⟩
 
 /-- **An accepted `openCurve` found a finished record of the price program for the coin** at account 13, at the address that
@@ -395,7 +398,7 @@ theorem open_source {arr data program : UInt64} {u : Unit} {s t : SvmState} (h :
 theorem open_place {arr data program : UInt64} {n : Nat} {u : Unit} {s t : SvmState} (h : openCurve arr data program s = .ok u t)
     (inp : Input s arr n) (big : 11 < n) (room : 1000 ≤ s.stackSp.toNat) (nd : Near s data) (ng : Near s program) :
     s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0 ∧
-      ∃ offer, Offered (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) offer ∧
+      ∃ offer, Offered (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) (s.readU8 (data + 104)) offer ∧
         Place (readPubkey s program) offer (s.readBytes (data + 33) 2) (readPubkey s (s.readU64 (arr + 8 * 1) + 8)) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have l0 := inp.low; have h0 := inp.high
@@ -700,7 +703,7 @@ theorem in_place {program offer offer' key : Pubkey} {epoch epoch' : List UInt8}
   exact ⟨rfl, rfl, opened⟩
 
 /-- **An offer and an epoch have one curve record**, stated for two accepted runs of `openCurve`: if both name the same program, the
-    same coin, the same five terms and the same epoch, both were given the same account. The second one found no data there either. Whether the
+    same coin, the same six terms and the same epoch, both were given the same account. The second one found no data there either. Whether the
     record stays in between is not said. -/
 theorem opens_once {arr data program arr' data' program' : UInt64} {n n' : Nat} {u u' : Unit} {s t s' t' : SvmState}
     (first : openCurve arr data program s = .ok u t) (i : Input s arr n) (big : 11 < n) (room : 1000 ≤ s.stackSp.toNat)
@@ -710,12 +713,13 @@ theorem opens_once {arr data program arr' data' program' : UInt64} {n n' : Nat} 
     (target : s'.readU64 (data' + 59) = s.readU64 (data + 59)) (fee : s'.readU16 (data' + 67) = s.readU16 (data + 67))
     (trading : s'.readU16 (data' + 69) = s.readU16 (data + 69))
     (leverage : s'.readU8 (data' + 71) = s.readU8 (data + 71)) (price : readPubkey s' (data' + 72) = readPubkey s (data + 72))
+    (kind : s'.readU8 (data' + 104) = s.readU8 (data + 104))
     (epoch : s'.readBytes (data' + 33) 2 = s.readBytes (data + 33) 2) :
     readPubkey s' (s'.readU64 (arr' + 8 * 1) + 8) = readPubkey s (s.readU64 (arr + 8 * 1) + 8) ∧
       s'.readU64 (s'.readU64 (arr' + 8 * 1) + 80) = 0 := by
   obtain ⟨-, o, made, p⟩ := open_place first i big room nd ng
   obtain ⟨empty, o', made', p'⟩ := open_place second i' big' room' nd' ng'
-  rw [coin, target, fee, trading, leverage, price] at made'
+  rw [coin, target, fee, trading, leverage, price, kind] at made'
   rw [one, epoch, made'.one made] at p'
   exact ⟨p'.one p, empty⟩
 

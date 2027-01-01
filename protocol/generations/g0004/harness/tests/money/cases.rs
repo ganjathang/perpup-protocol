@@ -44,7 +44,7 @@ impl World {
         let text = |v: u64| v.to_string();
         let own = |at: usize| text(c.u(at));
         json!({
-            "target": own(crv::TARGET), "curveFee": own(crv::FEE_BPS), "capBps": "2000", "epoch": text(site.epoch.into()),
+            "target": own(crv::TARGET), "kind": c.0[crv::KIND].to_string(), "curveFee": own(crv::FEE_BPS), "capBps": "2000", "epoch": text(site.epoch.into()),
             "head": text(self.head_version()), "overtaken": c.0[crv::OVERTAKEN] == 1, "supply": text(self.supply(site.shares(0))),
             "buffer": own(crv::BUFFER), "pot": own(crv::POT), "pool": own(crv::POOL_PART), "protocol": own(crv::PROTOCOL), "carry": own(crv::CARRY),
             "ownerless": own(crv::OWNERLESS_HELD), "reserveEscrow": text(self.tokens(site.escrow())), "feeEscrow": text(self.tokens(site.fee_escrow())),
@@ -121,7 +121,7 @@ impl World {
 fn replay(base: &World, case: &Value, seen: &mut std::collections::BTreeMap<String, u32>) {
     let (name, terms) = (case["name"].as_str().unwrap(), &case["terms"]);
     assert_eq!(amount(&terms["capBps"]), 2_000);
-    let offer = Offer { target: amount(&terms["target"]), curve_fee: amount(&terms["curveFee"]) as u16, ..OFFER };
+    let offer = Offer { target: amount(&terms["target"]), curve_fee: amount(&terms["curveFee"]) as u16, kind: amount(&terms["kind"]) as u8, ..OFFER };
     let site = Site::with(site_a().mint, offer, 0);
     let mut world = base.clone();
     world.run(|w| step_open_at(w, &site));

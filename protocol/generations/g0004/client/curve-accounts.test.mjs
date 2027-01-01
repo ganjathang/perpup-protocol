@@ -14,7 +14,7 @@ const OTHER = {...SITE, terms: {...SITE.terms, tradingFee: 24n}};
 const curveOf = site => [...coin(address(40), site)][0];
 
 test('the fields of the record cover it from the mark to the end, but for the reserved bytes', () => {
-  const taken = Object.values(CURVE_LAYOUT).map(([type, at]) => [at, at + sizeOf(type)]).concat([[0, 8], [14, 16], [536, 544]]).sort((a, b) => a[0] - b[0]);
+  const taken = Object.values(CURVE_LAYOUT).map(([type, at]) => [at, at + sizeOf(type)]).concat([[0, 8], [15, 16], [536, 544]]).sort((a, b) => a[0] - b[0]);
   taken.forEach(([from], i) => assert.equal(from, i ? taken[i - 1][1] : 0));
   assert.equal(taken.at(-1)[1], CURVE_SIZE);
 });
@@ -22,12 +22,12 @@ test('the fields of the record cover it from the mark to the end, but for the re
 test('a record whose offer is not that of its terms is refused', () => {
   const [, {data}] = curveOf(SITE);
   assert.deepEqual(offerOf(decodeCurve(data)), {coin: SITE.mint, ...SITE.terms});
-  for (const at of [16, 176, 208, 216, 576]) {
+  for (const at of [14, 16, 176, 208, 216, 576]) {
     const other = Buffer.from(data);
     other[at] ^= 1;
     assert.throws(() => decodeCurve(other), /not that of the recorded terms|out of range/);
   }
-  for (const at of [14, 15, 540]) {
+  for (const at of [15, 540]) {
     const reserved = Buffer.from(data);
     reserved[at] = 1;
     assert.throws(() => decodeCurve(reserved), /reserved/);

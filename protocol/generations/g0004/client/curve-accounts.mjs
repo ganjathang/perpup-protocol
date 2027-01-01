@@ -12,9 +12,9 @@ import {fields} from './records.mjs';
 export const CURVE_SIZE = 688;
 export const CURVE_MAGIC = 'PUCURVE9';
 const COIN_AT = 16;
-const RESERVED = [[14, 16], [536, 544]];
+const RESERVED = [[15, 16], [536, 544]];
 
-export const CURVE_LAYOUT = {phase: ['u8', 8], bump: ['u8', 9], reopened: ['u8', 10], overtaken: ['u8', 11], epoch: ['u16', 12],
+export const CURVE_LAYOUT = {phase: ['u8', 8], bump: ['u8', 9], reopened: ['u8', 10], overtaken: ['u8', 11], epoch: ['u16', 12], kind: ['u8', 14],
   mint: ['key', COIN_AT], shareMint: ['key', 48], escrow: ['key', 80], feeEscrow: ['key', 112], payer: ['key', 144], target: ['u64', 176],
   virtualQuote: ['u64', 184], virtualShares: ['u64', 192], reserve: ['u64', 200], feeBps: ['u64', 208], tradingFeeBps: ['u64', 216],
   openedAt: ['i64', 224], frozenAt: ['i64', 232], graduatedAt: ['i64', 240], feeAccrued: ['u64', 248], ownerlessAccrued: ['u64', 256],
@@ -26,8 +26,8 @@ export const CURVE_LAYOUT = {phase: ['u8', 8], bump: ['u8', 9], reopened: ['u8',
   priceAccount: ['key', 656]};
 
 /** The coin and the terms that a curve record names, as `offerKey` takes them. */
-export const offerOf = ({mint, target, feeBps, tradingFeeBps, leverage, priceAccount}) =>
-  ({coin: mint, target, curveFee: feeBps, tradingFee: tradingFeeBps, leverage, priceAccount});
+export const offerOf = ({mint, target, feeBps, tradingFeeBps, leverage, priceAccount, kind}) =>
+  ({coin: mint, target, curveFee: feeBps, tradingFee: tradingFeeBps, leverage, priceAccount, kind: BigInt(kind)});
 
 /** A curve record: exact size, mark, zero reserved bytes, and an offer that is the digest of the terms beside it. */
 export function decodeCurve(data) {

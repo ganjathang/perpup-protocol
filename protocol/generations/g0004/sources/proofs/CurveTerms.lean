@@ -33,7 +33,7 @@ structure Held (room : UInt64 → Nat) (K : UInt64 → Prop) (new a y7 data : UI
   low : t.stackSp.toNat ≤ new.toNat
   housed : Housed room K t
   names : Names K s t
-  signed : ∀ x : UInt64, data.toNat ≤ x.toNat → x.toNat < data.toNat + 104 → t.mem x = s.mem x
+  signed : ∀ x : UInt64, data.toNat ≤ x.toNat → x.toNat < data.toNat + 105 → t.mem x = s.mem x
   offer : readPubkey t (new + New.offer) = o
 
 /-- Where the block and the data lie. -/
@@ -637,14 +637,17 @@ theorem Filling.wrote {c : UInt64} {k a n : Nat} {s t u : SvmState} (f : Filling
     (l : c.toNat ≤ a ∧ a + n ≤ c.toNat + 688) (e : settingOf u = settingOf t) : Filling c k s u :=
   ⟨fun x l1 l2 => (w.mem x (by omega)).trans (f.far x l1 l2), by rw [w.sp]; exact f.low, by rw [w.sp]; exact f.room, e.trans f.setting⟩
 
-/-- What the record at `c` says of the offer: the coin, the target, the two fees, the leverage, the price account and the offer itself. -/
-structure Terms (c : UInt64) (coin : Pubkey) (target : UInt64) (fee trading : UInt16) (leverage : UInt8) (price : Pubkey) (offer : Pubkey) (s : SvmState) : Prop where
+/-- What the record at `c` says of the offer: the coin, the target, the two fees, the leverage, the price account, the kind and the
+    offer itself. -/
+structure Terms (c : UInt64) (coin : Pubkey) (target : UInt64) (fee trading : UInt16) (leverage : UInt8) (price : Pubkey) (kind : UInt8)
+    (offer : Pubkey) (s : SvmState) : Prop where
   coin : readPubkey s (c + Crv.mint) = coin
   target : s.readU64 (c + Crv.target) = target
   fee : s.readU64 (c + Crv.feeBps) = fee.toUInt64
   trading : s.readU64 (c + Crv.tradingFeeBps) = trading.toUInt64
   leverage : s.readU64 (c + Crv.leverage) = leverage.toUInt64
   price : readPubkey s (c + Crv.priceKey) = price
+  kind : s.readU8 (c + Crv.kind) = kind
   offer : readPubkey s (c + Crv.offer) = offer
 
 /-- A key beside what was written stands as before. -/
@@ -652,13 +655,17 @@ theorem kept_key {a n : Nat} {p : UInt64} {s t : SvmState} (w : Wrote a n s t)
     (o : p.toNat + 32 ≤ a ∨ a + n ≤ p.toNat) (z : p.toNat + 32 ≤ 2 ^ 64) : readPubkey t p = readPubkey s p :=
   key_same z fun x l1 l2 => w.mem x (by omega)
 
-/-- Steps that keep the bytes of the seven. -/
-theorem Terms.moved {c target : UInt64} {coin offer : Pubkey} {fee trading : UInt16} {leverage : UInt8} {price : Pubkey} {s t : SvmState}
-    (h : Terms c coin target fee trading leverage price offer s) (z : c.toNat + 688 < 2 ^ 64)
+/-- A byte outside what was written. -/
+theorem kept_byte {a n : Nat} {p : UInt64} {s t : SvmState} (w : Wrote a n s t) (h : p.toNat < a ∨ a + n ≤ p.toNat) :
+    t.readU8 p = s.readU8 p := w.mem p h
+
+/-- Steps that keep the bytes of the eight. -/
+theorem Terms.moved {c target : UInt64} {coin offer : Pubkey} {fee trading : UInt16} {leverage : UInt8} {price : Pubkey} {kind : UInt8} {s t : SvmState}
+    (h : Terms c coin target fee trading leverage price kind offer s) (z : c.toNat + 688 < 2 ^ 64)
     (m : ∀ x : UInt64, (c.toNat + 16 ≤ x.toNat ∧ x.toNat < c.toNat + 48 ∨ c.toNat + 176 ≤ x.toNat ∧ x.toNat < c.toNat + 184 ∨
       c.toNat + 208 ≤ x.toNat ∧ x.toNat < c.toNat + 224 ∨ c.toNat + 576 ≤ x.toNat ∧ x.toNat < c.toNat + 608 ∨
-      c.toNat + 648 ≤ x.toNat ∧ x.toNat < c.toNat + 688) → t.mem x = s.mem x) :
-    Terms c coin target fee trading leverage price offer t := by
+      c.toNat + 648 ≤ x.toNat ∧ x.toNat < c.toNat + 688 ∨ c.toNat + 14 ≤ x.toNat ∧ x.toNat < c.toNat + 15) → t.mem x = s.mem x) :
+    Terms c coin target fee trading leverage price kind offer t := by
   have e0 : (c + Crv.mint).toNat = c.toNat + 16 := plus (n := 16) (by simp; omega)
   have e1 : (c + Crv.target).toNat = c.toNat + 176 := plus (n := 176) (by simp; omega)
   have e2 : (c + Crv.feeBps).toNat = c.toNat + 208 := plus (n := 208) (by simp; omega)
@@ -666,22 +673,25 @@ theorem Terms.moved {c target : UInt64} {coin offer : Pubkey} {fee trading : UIn
   have e4 : (c + Crv.offer).toNat = c.toNat + 576 := plus (n := 576) (by simp; omega)
   have e5 : (c + Crv.leverage).toNat = c.toNat + 648 := plus (n := 648) (by simp; omega)
   have e6 : (c + Crv.priceKey).toNat = c.toNat + 656 := plus (n := 656) (by simp; omega)
+  have e7 : (c + Crv.kind).toNat = c.toNat + 14 := plus (n := 14) (by simp; omega)
   exact ⟨(key_same (by omega) fun x _ _ => m x (by omega)).trans h.coin, (read64_same (by omega) fun x _ _ => m x (by omega)).trans h.target,
     (read64_same (by omega) fun x _ _ => m x (by omega)).trans h.fee, (read64_same (by omega) fun x _ _ => m x (by omega)).trans h.trading,
     (read64_same (by omega) fun x _ _ => m x (by omega)).trans h.leverage, (key_same (by omega) fun x _ _ => m x (by omega)).trans h.price,
+    (show t.readU8 (c + Crv.kind) = s.readU8 (c + Crv.kind) from m _ (by omega)).trans h.kind,
     (key_same (by omega) fun x _ _ => m x (by omega)).trans h.offer⟩
 
-/-- Writes that miss all seven. -/
-theorem Terms.kept {c target : UInt64} {coin offer : Pubkey} {fee trading : UInt16} {leverage : UInt8} {price : Pubkey} {a n : Nat} {s t : SvmState}
-    (h : Terms c coin target fee trading leverage price offer s) (w : Wrote a n s t) (z : c.toNat + 688 < 2 ^ 64)
-    (l : c.toNat + 184 ≤ a ∧ a + n ≤ c.toNat + 208 ∨ c.toNat + 224 ≤ a ∧ a + n ≤ c.toNat + 576 ∨ a + n ≤ c.toNat + 16 ∨
+/-- Writes that miss all eight. -/
+theorem Terms.kept {c target : UInt64} {coin offer : Pubkey} {fee trading : UInt16} {leverage : UInt8} {price : Pubkey} {kind : UInt8} {a n : Nat} {s t : SvmState}
+    (h : Terms c coin target fee trading leverage price kind offer s) (w : Wrote a n s t) (z : c.toNat + 688 < 2 ^ 64)
+    (l : c.toNat + 184 ≤ a ∧ a + n ≤ c.toNat + 208 ∨ c.toNat + 224 ≤ a ∧ a + n ≤ c.toNat + 576 ∨ a + n ≤ c.toNat + 14 ∨
+      c.toNat + 15 ≤ a ∧ a + n ≤ c.toNat + 16 ∨
       c.toNat + 608 ≤ a ∧ a + n ≤ c.toNat + 648 ∨ c.toNat + 688 ≤ a) :
-    Terms c coin target fee trading leverage price offer t := h.moved z fun x m => w.mem x (by omega)
+    Terms c coin target fee trading leverage price kind offer t := h.moved z fun x m => w.mem x (by omega)
 
-/-- `startCurve` reads the target and writes none of the seven. -/
-theorem started {c target : UInt64} {coin offer : Pubkey} {fee trading : UInt16} {leverage : UInt8} {price : Pubkey} {u : Unit} {k : Nat} {s v t : SvmState}
-    (h : startCurve c v = .ok u t) (z : c.toNat + 688 < 2 ^ 64) (f : Filling c k s v) (g : Terms c coin target fee trading leverage price offer v) :
-    Filling c k s t ∧ Terms c coin target fee trading leverage price offer t := by
+/-- `startCurve` reads the target and writes none of the eight. -/
+theorem started {c target : UInt64} {coin offer : Pubkey} {fee trading : UInt16} {leverage : UInt8} {price : Pubkey} {kind : UInt8} {u : Unit} {k : Nat} {s v t : SvmState}
+    (h : startCurve c v = .ok u t) (z : c.toNat + 688 < 2 ^ 64) (f : Filling c k s v) (g : Terms c coin target fee trading leverage price kind offer v) :
+    Filling c k s t ∧ Terms c coin target fee trading leverage price kind offer t := by
   have at_ (o : UInt64) (l : o.toNat ≤ 688) : (c + o).toNat = c.toNat + o.toNat := plus (by omega)
   have a8 : (c + Crv.phase).toNat = c.toNat + 8 := at_ _ (by decide)
   have a10 : (c + Crv.reopened).toNat = c.toNat + 10 := at_ _ (by decide)
@@ -717,21 +727,36 @@ theorem started {c target : UInt64} {coin offer : Pubkey} {fee trading : UInt16}
   have w := stored64 h (by omega)
   exact ⟨f.wrote w (by omega) (setting_ok h), g.kept w z (by omega)⟩
 
-/-- The second half of `writeCurve`: the terms of the data go into the record as they stand. -/
-theorem termed {c data : UInt64} {coin offer : Pubkey} {u : Unit} {s v t : SvmState} (h : (do
-      storeU64 c Crv.target (← loadU64 data 59)
-      storeU64 c Crv.feeBps (← loadU16 data 67).toUInt64
-      storeU64 c Crv.tradingFeeBps (← loadU16 data 69).toUInt64
-      storeU64 c Crv.leverage (← loadU8 data 71).toUInt64
+/-- Two bytes of the data, after writes into the record alone. -/
+theorem filled_half {c data p : UInt64} {s w : SvmState} (f : Filling c 0 s w)
+    (nd : s.stackSp.toNat ≤ data.toNat ∧ data.toNat < 2 ^ 63) (out : data.toNat + 112 ≤ c.toNat ∨ c.toNat + 688 ≤ data.toNat)
+    (l : data.toNat + 59 ≤ p.toNat ∧ p.toNat + 2 ≤ data.toNat + 112) : w.readU16 p = s.readU16 p := by
+  have e : (p + 1).toNat = p.toNat + 1 := plus (by simp; omega)
+  simp only [SvmState.readU16, f.far p (by omega) (by omega), f.far (p + 1) (by omega) (by omega)]
+
+/-- A write into the record behind its kind keeps the kind. -/
+theorem kind_beside {c o : UInt64} {n : Nat} {s t : SvmState} (w : Wrote (c + o).toNat n s t) (z : c.toNat + 688 < 2 ^ 64)
+    (low : 15 ≤ o.toNat) (high : o.toNat ≤ 688) : t.readU8 (c + Crv.kind) = s.readU8 (c + Crv.kind) := by
+  have e14 : (c + Crv.kind).toNat = c.toNat + 14 := plus (n := 14) (by simp; omega)
+  have eo : (c + o).toNat = c.toNat + o.toNat := plus (by omega)
+  exact kept_byte w (.inl (by omega))
+
+/-- The end of `writeCurve`: the price account, the time and the start of the curve. -/
+theorem termed_tail {c data : UInt64} {coin offer : Pubkey} {u : Unit} {s x1 t : SvmState} (h : (do
       pubkeyCopy (c + Crv.priceKey) (data + 72)
       storeU64 c Crv.openedAt (← currentTime)
-      startCurve c : SolanaM Unit) v = .ok u t) (f : Filling c 0 s v) (named : readPubkey v (c + Crv.mint) = coin)
-    (made : readPubkey v (c + Crv.offer) = offer) (z : c.toNat + 688 < 2 ^ 64) (room : 40 ≤ s.stackSp.toNat)
+      startCurve c : SolanaM Unit) x1 = .ok u t) (f : Filling c 0 s x1) (named : readPubkey x1 (c + Crv.mint) = coin)
+    (made : readPubkey x1 (c + Crv.offer) = offer) (kinded : x1.readU8 (c + Crv.kind) = s.readU8 (data + 104))
+    (g1 : x1.readU64 (c + Crv.target) = s.readU64 (data + 59)) (g2 : x1.readU64 (c + Crv.feeBps) = (s.readU16 (data + 67)).toUInt64)
+    (g3 : x1.readU64 (c + Crv.tradingFeeBps) = (s.readU16 (data + 69)).toUInt64)
+    (g4 : x1.readU64 (c + Crv.leverage) = (s.readU8 (data + 71)).toUInt64)
+    (z : c.toNat + 688 < 2 ^ 64) (room : 40 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (high : ACC_MEM_LO.toNat ≤ c.toNat)
     (nd : s.stackSp.toNat ≤ data.toNat ∧ data.toNat < 2 ^ 63) (out : data.toNat + 112 ≤ c.toNat ∨ c.toNat + 688 ≤ data.toNat) :
-    Filling c 40 s t ∧ Terms c coin (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) offer t := by
+    Filling c 40 s t ∧ Terms c coin (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) (s.readU8 (data + 104)) offer t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have at_ (o : UInt64) (l : o.toNat ≤ 688) : (c + o).toNat = c.toNat + o.toNat := plus (by omega)
+  have a14 : (c + Crv.kind).toNat = c.toNat + 14 := at_ _ (by decide)
   have a16 : (c + Crv.mint).toNat = c.toNat + 16 := at_ _ (by decide)
   have a176 : (c + Crv.target).toNat = c.toNat + 176 := at_ _ (by decide)
   have a208 : (c + Crv.feeBps).toNat = c.toNat + 208 := at_ _ (by decide)
@@ -745,10 +770,62 @@ theorem termed {c data : UInt64} {coin offer : Pubkey} {u : Unit} {s v t : SvmSt
   have d59 : (data + 59).toNat = data.toNat + 59 := plus (by simp; omega)
   have d67 : (data + 67).toNat = data.toNat + 67 := plus (by simp; omega)
   have d69 : (data + 69).toNat = data.toNat + 69 := plus (by simp; omega)
-  have word16 {p : UInt64} {w : SvmState} (f : Filling c 0 s w) (l : data.toNat + 59 ≤ p.toNat ∧ p.toNat + 2 ≤ data.toNat + 112) :
-      w.readU16 p = s.readU16 p := by
-    have e : (p + 1).toNat = p.toNat + 1 := plus (by simp; omega)
-    simp only [SvmState.readU16, f.far p (by omega) (by omega), f.far (p + 1) (by omega) (by omega)]
+  -- the price account
+  take_step _x x2 e at h
+  have priced : readPubkey x2 (c + Crv.priceKey) = readPubkey s (data + 72) :=
+    (copy_key e (by omega) (by omega) (by omega)).trans (key_same (by omega) fun x l1 l2 => f.far x (by omega) (by omega))
+  have hs := setting_ok e
+  rw [← UInt64.add_zero (c + Crv.priceKey)] at e
+  have w := copy_wrote e (n := 32) (by decide) (by omega)
+  have g : Terms c coin (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71))
+      (readPubkey s (data + 72)) (s.readU8 (data + 104)) offer x2 :=
+    ⟨(kept_key w (.inl (by omega)) (by omega)).trans named, (w.r64 (by omega) (by omega)).trans g1, (w.r64 (by omega) (by omega)).trans g2,
+      (w.r64 (by omega) (by omega)).trans g3, (w.r64 (by omega) (by omega)).trans g4, priced,
+      (kind_beside w z (by decide) (by decide)).trans kinded, (kept_key w (.inl (by omega)) (by omega)).trans made⟩
+  have f := f.wrote w (by omega) hs
+  clear w e hs priced g1 g2 g3 g4 named made
+  take_step now v12 e at h
+  have r := f.room; have l := f.low
+  have us := (time_ok e (by omega) (by omega)).2
+  have r' := us.room; have l' := us.low
+  have f : Filling c 40 s v12 := ⟨fun x l1 l2 => (us.mem x (by omega)).trans (f.far x l1 l2), by omega, by omega, (setting_ok e).trans f.setting⟩
+  have g := g.moved z fun x _ => us.mem x (by omega)
+  clear us e
+  take_step _x v13 e at h
+  have w := stored64 e (by omega); have f := f.wrote w (by omega) (setting_ok e); have g := g.kept w z (by omega)
+  clear w e
+  exact started h z f g
+
+/-- The second half of `writeCurve`: the terms of the data go into the record as they stand. -/
+theorem termed {c data : UInt64} {coin offer : Pubkey} {u : Unit} {s v t : SvmState} (h : (do
+      storeU64 c Crv.target (← loadU64 data 59)
+      storeU64 c Crv.feeBps (← loadU16 data 67).toUInt64
+      storeU64 c Crv.tradingFeeBps (← loadU16 data 69).toUInt64
+      storeU64 c Crv.leverage (← loadU8 data 71).toUInt64
+      pubkeyCopy (c + Crv.priceKey) (data + 72)
+      storeU64 c Crv.openedAt (← currentTime)
+      startCurve c : SolanaM Unit) v = .ok u t) (f : Filling c 0 s v) (named : readPubkey v (c + Crv.mint) = coin)
+    (made : readPubkey v (c + Crv.offer) = offer) (kinded : v.readU8 (c + Crv.kind) = s.readU8 (data + 104))
+    (z : c.toNat + 688 < 2 ^ 64) (room : 40 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (high : ACC_MEM_LO.toNat ≤ c.toNat)
+    (nd : s.stackSp.toNat ≤ data.toNat ∧ data.toNat < 2 ^ 63) (out : data.toNat + 112 ≤ c.toNat ∨ c.toNat + 688 ≤ data.toNat) :
+    Filling c 40 s t ∧ Terms c coin (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) (s.readU8 (data + 104)) offer t := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have at_ (o : UInt64) (l : o.toNat ≤ 688) : (c + o).toNat = c.toNat + o.toNat := plus (by omega)
+  have a14 : (c + Crv.kind).toNat = c.toNat + 14 := at_ _ (by decide)
+  have a16 : (c + Crv.mint).toNat = c.toNat + 16 := at_ _ (by decide)
+  have a176 : (c + Crv.target).toNat = c.toNat + 176 := at_ _ (by decide)
+  have a208 : (c + Crv.feeBps).toNat = c.toNat + 208 := at_ _ (by decide)
+  have a216 : (c + Crv.tradingFeeBps).toNat = c.toNat + 216 := at_ _ (by decide)
+  have a224 : (c + Crv.openedAt).toNat = c.toNat + 224 := at_ _ (by decide)
+  have a576 : (c + Crv.offer).toNat = c.toNat + 576 := at_ _ (by decide)
+  have a648 : (c + Crv.leverage).toNat = c.toNat + 648 := at_ _ (by decide)
+  have a656 : (c + Crv.priceKey).toNat = c.toNat + 656 := at_ _ (by decide)
+  have d71 : (data + 71).toNat = data.toNat + 71 := plus (by simp; omega)
+  have d72 : (data + 72).toNat = data.toNat + 72 := plus (by simp; omega)
+  have d59 : (data + 59).toNat = data.toNat + 59 := plus (by simp; omega)
+  have d67 : (data + 67).toNat = data.toNat + 67 := plus (by simp; omega)
+  have d69 : (data + 69).toNat = data.toNat + 69 := plus (by simp; omega)
   -- the target
   take_step target _v k at h
   obtain ⟨et, same⟩ := load64_ok.mp k
@@ -758,30 +835,33 @@ theorem termed {c data : UInt64} {coin offer : Pubkey} {u : Unit} {s v t : SvmSt
   take_step _x v9 e at h
   have g1 : v9.readU64 (c + Crv.target) = target := by rw [store64_ok.mp e]; exact SvmState.readU64_writeU64_same _ _ _
   have w := stored64 e (by omega); have f := f.wrote w (by omega) (setting_ok e)
+  have kinded := (kind_beside w z (by decide) (by decide)).trans kinded
   have named := (kept_key w (.inl (by omega)) (by omega)).trans named; have made := (kept_key w (.inr (by omega)) (by omega)).trans made; clear w e
   -- the curve fee
   take_step fee _v k at h
   obtain ⟨eg, same⟩ := load16_ok.mp k
   obtain rfl := same.symm
-  rw [word16 f (by omega)] at eg
+  rw [filled_half f nd out (by omega)] at eg
   clear k
   take_step _x v10 e at h
   have w := stored64 e (by omega)
   have g2 : v10.readU64 (c + Crv.feeBps) = fee.toUInt64 := by rw [store64_ok.mp e]; exact SvmState.readU64_writeU64_same _ _ _
   have g1 := (w.r64 (by omega) (by omega)).trans g1
   have f := f.wrote w (by omega) (setting_ok e)
+  have kinded := (kind_beside w z (by decide) (by decide)).trans kinded
   have named := (kept_key w (.inl (by omega)) (by omega)).trans named; have made := (kept_key w (.inr (by omega)) (by omega)).trans made; clear w e
   -- the trading fee
   take_step trading _v k at h
   obtain ⟨er, same⟩ := load16_ok.mp k
   obtain rfl := same.symm
-  rw [word16 f (by omega)] at er
+  rw [filled_half f nd out (by omega)] at er
   clear k
   take_step _x v11 e at h
   have w := stored64 e (by omega)
   have g3 : v11.readU64 (c + Crv.tradingFeeBps) = trading.toUInt64 := by rw [store64_ok.mp e]; exact SvmState.readU64_writeU64_same _ _ _
   have g1 := (w.r64 (by omega) (by omega)).trans g1; have g2 := (w.r64 (by omega) (by omega)).trans g2
   have f := f.wrote w (by omega) (setting_ok e)
+  have kinded := (kind_beside w z (by decide) (by decide)).trans kinded
   have named := (kept_key w (.inl (by omega)) (by omega)).trans named; have made := (kept_key w (.inr (by omega)) (by omega)).trans made; clear w e
   -- the leverage
   take_step leverage _v k at h
@@ -795,57 +875,37 @@ theorem termed {c data : UInt64} {coin offer : Pubkey} {u : Unit} {s v t : SvmSt
   have g1 := (w.r64 (by omega) (by omega)).trans g1; have g2 := (w.r64 (by omega) (by omega)).trans g2
   have g3 := (w.r64 (by omega) (by omega)).trans g3
   have f := f.wrote w (by omega) (setting_ok e)
+  have kinded := (kind_beside w z (by decide) (by decide)).trans kinded
   have named := (kept_key w (.inl (by omega)) (by omega)).trans named; have made := (kept_key w (.inl (by omega)) (by omega)).trans made; clear w e
-  -- the price account
-  take_step _x x2 e at h
-  have priced : readPubkey x2 (c + Crv.priceKey) = readPubkey s (data + 72) :=
-    (copy_key e (by omega) (by omega) (by omega)).trans (key_same (by omega) fun x l1 l2 => f.far x (by omega) (by omega))
-  have hs := setting_ok e
-  rw [← UInt64.add_zero (c + Crv.priceKey)] at e
-  have w := copy_wrote e (n := 32) (by decide) (by omega)
-  have g : Terms c coin target fee trading leverage (readPubkey s (data + 72)) offer x2 :=
-    ⟨(kept_key w (.inl (by omega)) (by omega)).trans named, (w.r64 (by omega) (by omega)).trans g1, (w.r64 (by omega) (by omega)).trans g2,
-      (w.r64 (by omega) (by omega)).trans g3, (w.r64 (by omega) (by omega)).trans g4, priced, (kept_key w (.inl (by omega)) (by omega)).trans made⟩
-  have f := f.wrote w (by omega) hs
-  clear w e hs priced g1 g2 g3 g4 named made
   subst et eg er ev
-  take_step now v12 e at h
-  have r := f.room; have l := f.low
-  have us := (time_ok e (by omega) (by omega)).2
-  have r' := us.room; have l' := us.low
-  have f : Filling c 40 s v12 := ⟨fun x l1 l2 => (us.mem x (by omega)).trans (f.far x l1 l2), by omega, by omega, (setting_ok e).trans f.setting⟩
-  have g := g.moved z fun x _ => us.mem x (by omega)
-  clear us e
-  take_step _x v13 e at h
-  have w := stored64 e (by omega); have f := f.wrote w (by omega) (setting_ok e); have g := g.kept w z (by omega)
-  clear w e
-  exact started h z f g
+  exact termed_tail h f named made kinded g1 g2 g3 g4 z room top high nd out
 
-/-- **What `writeCurve` stores:** the coin and the terms that the data hold and the offer of the block, if both lie outside the
-    record. -/
-theorem written {arr data new : UInt64} {u : Unit} {s t : SvmState} (h : writeCurve arr data new s = .ok u t)
-    (ax : Account (s.readU64 (arr + 8 * 1))) (room : 40 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
-    (nd : s.stackSp.toNat ≤ data.toNat ∧ data.toNat < 2 ^ 63) (nn : s.stackSp.toNat ≤ new.toNat ∧ new.toNat + 96 ≤ ACC_MEM_LO.toNat)
-    (out : data.toNat + 112 ≤ (s.readU64 (arr + 8 * 1)).toNat + 88 ∨ (s.readU64 (arr + 8 * 1)).toNat + 88 + 688 ≤ data.toNat) :
-    Filling (s.readU64 (arr + 8 * 1) + 88) 40 s t ∧
-      Terms (s.readU64 (arr + 8 * 1) + 88) (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67))
-        (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) (readPubkey s (new + New.offer)) t := by
+/-- `writeCurve` after the coin: the keys of the accounts, the offer and the terms. -/
+theorem written_tail {arr data new c : UInt64} {coin : Pubkey} {u : Unit} {s v4 t : SvmState} (h : (do
+      pubkeyCopy (c + Crv.shareMint) (← keyAt arr 2)
+      pubkeyCopy (c + Crv.escrow) (← keyAt arr 3)
+      pubkeyCopy (c + Crv.feeEscrow) (← keyAt arr 4)
+      pubkeyCopy (c + Crv.payer) (← keyAt arr 0)
+      pubkeyCopy (c + Crv.offer) (new + New.offer)
+      storeU64 c Crv.target (← loadU64 data 59)
+      storeU64 c Crv.feeBps (← loadU16 data 67).toUInt64
+      storeU64 c Crv.tradingFeeBps (← loadU16 data 69).toUInt64
+      storeU64 c Crv.leverage (← loadU8 data 71).toUInt64
+      pubkeyCopy (c + Crv.priceKey) (data + 72)
+      storeU64 c Crv.openedAt (← currentTime)
+      startCurve c : SolanaM Unit) v4 = .ok u t) (f : Filling c 0 s v4) (named : readPubkey v4 (c + Crv.mint) = coin)
+    (kinded : v4.readU8 (c + Crv.kind) = s.readU8 (data + 104))
+    (z : c.toNat + 688 < 2 ^ 64) (room : 40 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (high : ACC_MEM_LO.toNat ≤ c.toNat)
+    (nd : s.stackSp.toNat ≤ data.toNat ∧ data.toNat < 2 ^ 63) (out : data.toNat + 112 ≤ c.toNat ∨ c.toNat + 688 ≤ data.toNat)
+    (nn : s.stackSp.toNat ≤ new.toNat ∧ new.toNat + 96 ≤ ACC_MEM_LO.toNat) :
+    Filling c 40 s t ∧ Terms c coin (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) (s.readU8 (data + 104)) (readPubkey s (new + New.offer)) t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  unfold writeCurve at h
-  take_step x _v k at h
-  obtain ⟨ex, same⟩ := LpSteps.acc_ok.mp k
-  obtain rfl := same.symm
-  rw [← ex] at ax out ⊢
-  clear ex k
-  have a1 := ax.1; have a2 := ax.2
-  have ec : (x + 88).toNat = x.toNat + 88 := plus (by simp; omega)
-  rw [show AccountView.dataPtr x = x + 88 from rfl] at h
-  generalize x + 88 = c at h ec ⊢
-  have z : c.toNat + 688 < 2 ^ 64 := by omega
   have at_ (o : UInt64) (l : o.toNat ≤ 688) : (c + o).toNat = c.toNat + o.toNat := plus (by omega)
   have a0 : (c + (0 : UInt64)).toNat = c.toNat + 0 := at_ _ (by decide)
   have a9 : (c + Crv.bump).toNat = c.toNat + 9 := at_ _ (by decide)
   have a12 : (c + Crv.epoch).toNat = c.toNat + 12 := at_ _ (by decide)
+  have a14 : (c + Crv.kind).toNat = c.toNat + 14 := at_ _ (by decide)
   have a16 : (c + Crv.mint).toNat = c.toNat + 16 := at_ _ (by decide)
   have a48 : (c + Crv.shareMint).toNat = c.toNat + 48 := at_ _ (by decide)
   have a80 : (c + Crv.escrow).toNat = c.toNat + 80 := at_ _ (by decide)
@@ -862,6 +922,57 @@ theorem written {arr data new : UInt64} {u : Unit} {s t : SvmState} (h : writeCu
   have given {a : UInt64} {v : SvmState} (f : Filling c 0 s v) (l : s.stackSp.toNat ≤ a.toNat ∧ a.toNat + 32 < 2 ^ 64)
       (o : a.toNat + 32 ≤ c.toNat ∨ c.toNat + 688 ≤ a.toNat) : readPubkey v a = readPubkey s a :=
     key_same (by omega) fun x l1 l2 => f.far x (by omega) (by omega)
+  past h
+  take_step _x v5 e at h
+  have w := copied e (by decide); have named := (kept_key w (.inl (by omega)) (by omega)).trans named; have kinded := (kind_beside w z (by decide) (by decide)).trans kinded
+  have f := f.wrote w (by omega) (setting_ok e); clear w e
+  past h
+  take_step _x v6 e at h
+  have w := copied e (by decide); have named := (kept_key w (.inl (by omega)) (by omega)).trans named; have kinded := (kind_beside w z (by decide) (by decide)).trans kinded
+  have f := f.wrote w (by omega) (setting_ok e); clear w e
+  past h
+  take_step _x v7 e at h
+  have w := copied e (by decide); have named := (kept_key w (.inl (by omega)) (by omega)).trans named; have kinded := (kind_beside w z (by decide) (by decide)).trans kinded
+  have f := f.wrote w (by omega) (setting_ok e); clear w e
+  past h
+  take_step _x v8 e at h
+  have w := copied e (by decide); have named := (kept_key w (.inl (by omega)) (by omega)).trans named; have kinded := (kind_beside w z (by decide) (by decide)).trans kinded
+  have f := f.wrote w (by omega) (setting_ok e); clear w e
+  take_step _x v9 e at h
+  have made : readPubkey v9 (c + Crv.offer) = readPubkey s (new + New.offer) := (copy_key e (by omega) (by omega) (by omega)).trans (given f (by omega) (by omega))
+  have w := copied e (by decide); have named := (kept_key w (.inl (by omega)) (by omega)).trans named
+  have kinded := (kind_beside w z (by decide) (by decide)).trans kinded
+  have f := f.wrote w (by omega) (setting_ok e); clear w e
+  exact termed h f named made kinded z room top (by omega) nd (by omega)
+
+/-- **What `writeCurve` stores:** the coin and the terms that the data hold and the offer of the block, if both lie outside the
+    record. -/
+theorem written {arr data new : UInt64} {u : Unit} {s t : SvmState} (h : writeCurve arr data new s = .ok u t)
+    (ax : Account (s.readU64 (arr + 8 * 1))) (room : 40 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
+    (nd : s.stackSp.toNat ≤ data.toNat ∧ data.toNat < 2 ^ 63) (nn : s.stackSp.toNat ≤ new.toNat ∧ new.toNat + 96 ≤ ACC_MEM_LO.toNat)
+    (out : data.toNat + 112 ≤ (s.readU64 (arr + 8 * 1)).toNat + 88 ∨ (s.readU64 (arr + 8 * 1)).toNat + 88 + 688 ≤ data.toNat) :
+    Filling (s.readU64 (arr + 8 * 1) + 88) 40 s t ∧
+      Terms (s.readU64 (arr + 8 * 1) + 88) (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67))
+        (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) (s.readU8 (data + 104)) (readPubkey s (new + New.offer)) t := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  unfold writeCurve at h
+  take_step x _v k at h
+  obtain ⟨ex, same⟩ := LpSteps.acc_ok.mp k
+  obtain rfl := same.symm
+  rw [← ex] at ax out ⊢
+  clear ex k
+  have a1 := ax.1; have a2 := ax.2
+  have ec : (x + 88).toNat = x.toNat + 88 := plus (by simp; omega)
+  rw [show AccountView.dataPtr x = x + 88 from rfl] at h
+  generalize x + 88 = c at h ec ⊢
+  have z : c.toNat + 688 < 2 ^ 64 := by omega
+  have at_ (o : UInt64) (l : o.toNat ≤ 688) : (c + o).toNat = c.toNat + o.toNat := plus (by omega)
+  have a0 : (c + (0 : UInt64)).toNat = c.toNat + 0 := at_ _ (by decide)
+  have a9 : (c + Crv.bump).toNat = c.toNat + 9 := at_ _ (by decide)
+  have a12 : (c + Crv.epoch).toNat = c.toNat + 12 := at_ _ (by decide)
+  have a14 : (c + Crv.kind).toNat = c.toNat + 14 := at_ _ (by decide)
+  have a16 : (c + Crv.mint).toNat = c.toNat + 16 := at_ _ (by decide)
+  have d1 : (data + 1).toNat = data.toNat + 1 := plus (by simp; omega)
   have f : Filling c 0 s s := ⟨fun _ _ _ => rfl, Nat.le_refl _, Nat.le_refl _, rfl⟩
   take_step _x v1 e at h
   have w := stored64 e (by omega); have f := f.wrote w (by omega) (setting_ok e); clear w e
@@ -872,26 +983,25 @@ theorem written {arr data new : UInt64} {u : Unit} {s t : SvmState} (h : writeCu
   take_step _x v3 e at h
   have w : Wrote (c + Crv.epoch).toNat 2 v2 v3 := by rw [GraduationMoney.store16_ok.mp e]; exact wrote16 _ (by change (c + Crv.epoch).toNat + 2 < _; omega)
   have f := f.wrote w (by omega) (setting_ok e); clear w e
+  -- the kind
+  take_step kind _v k at h
+  obtain ⟨ek, same⟩ := load8_ok.mp k
+  obtain rfl := same.symm
+  have d104 : (data + 104).toNat = data.toNat + 104 := plus (by simp; omega)
+  have ek := ek.trans (f.far (data + 104) (by omega) (by omega))
+  clear k
+  take_step _x vk e at h
+  have stored : vk.readU8 (c + Crv.kind) = kind := by rw [store8_ok.mp e]; simp [SvmState.readU8, SvmState.writeU8]
+  have kinded := stored.trans ek
+  have w := stored8 e; have f := f.wrote w (by omega) (setting_ok e); clear w e ek
   take_step _x v4 e at h
-  have named : readPubkey v4 (c + Crv.mint) = readPubkey s (data + 1) := (copy_key e (by omega) (by omega) (by omega)).trans (given f (by omega) (by omega))
-  have w := copied e (by decide); have f := f.wrote w (by omega) (setting_ok e); clear w e
-  past h
-  take_step _x v5 e at h
-  have w := copied e (by decide); have named := (kept_key w (.inl (by omega)) (by omega)).trans named; have f := f.wrote w (by omega) (setting_ok e); clear w e
-  past h
-  take_step _x v6 e at h
-  have w := copied e (by decide); have named := (kept_key w (.inl (by omega)) (by omega)).trans named; have f := f.wrote w (by omega) (setting_ok e); clear w e
-  past h
-  take_step _x v7 e at h
-  have w := copied e (by decide); have named := (kept_key w (.inl (by omega)) (by omega)).trans named; have f := f.wrote w (by omega) (setting_ok e); clear w e
-  past h
-  take_step _x v8 e at h
-  have w := copied e (by decide); have named := (kept_key w (.inl (by omega)) (by omega)).trans named; have f := f.wrote w (by omega) (setting_ok e); clear w e
-  take_step _x v9 e at h
-  have made : readPubkey v9 (c + Crv.offer) = readPubkey s (new + New.offer) := (copy_key e (by omega) (by omega) (by omega)).trans (given f (by omega) (by omega))
-  have w := copied e (by decide); have named := (kept_key w (.inl (by omega)) (by omega)).trans named
+  have named : readPubkey v4 (c + Crv.mint) = readPubkey s (data + 1) := (copy_key e (by omega) (by omega) (by omega)).trans
+    (key_same (by omega) fun x l1 l2 => f.far x (by omega) (by omega))
+  rw [← UInt64.add_zero (c + Crv.mint)] at e
+  have w := copy_wrote e (n := 32) (by decide) (by omega)
+  have kinded := (kept_byte w (p := c + Crv.kind) (.inl (by omega))).trans kinded
   have f := f.wrote w (by omega) (setting_ok e); clear w e
-  exact termed h f named made z room top (by omega) nd (by omega)
+  exact written_tail h f named kinded z room top (by omega) nd (by omega) nn
 
 /-! ### After the record is written -/
 
@@ -1001,13 +1111,17 @@ theorem reserved {K W : UInt64 → Prop} {arr data : UInt64} {u : Unit} {s t : S
   · exact ⟨⟨k12, fun z => absurd rfl z⟩, acc _ k12⟩
 
 /-- The mark on an overtaken curve is one byte of its record, none that belongs to the terms of any record. -/
-theorem marked {x y program target : UInt64} {coin offer : Pubkey} {fee trading : UInt16} {leverage : UInt8} {price : Pubkey} {u : Unit} {s t : SvmState} (h : markOvertaken y program s = .ok u t) (ax : Account x)
-    (ay : Account y) (aside : Aside y x) (g : Terms (x + 88) coin target fee trading leverage price offer s) :
-    Terms (x + 88) coin target fee trading leverage price offer t := by
+theorem marked {x y data program target : UInt64} {coin offer : Pubkey} {fee trading : UInt16} {leverage : UInt8} {price : Pubkey} {kind : UInt8} {u : Unit} {s t : SvmState} (h : markOvertaken y data program s = .ok u t) (ax : Account x)
+    (ay : Account y) (aside : Aside y x) (g : Terms (x + 88) coin target fee trading leverage price kind offer s) :
+    Terms (x + 88) coin target fee trading leverage price kind offer t := by
   unfold markOvertaken at h
   past h
   split at h
   · past h
+    take_step d v r at h
+    obtain ⟨hd, hv⟩ := CurveHandlers.record_ok r
+    rw [hd, hv] at h
+    iterate 5 past h
     have a1 := ax.1; have a2 := ax.2; have b1 := ay.1; have b2 := ay.2
     have ex : (x + 88).toNat = x.toNat + 88 := plus (by simp; omega)
     have ey : (y + 88 + 11).toNat = y.toNat + 99 := by rw [UInt64.add_assoc]; exact plus (n := 99) (by simp; omega)
@@ -1019,12 +1133,16 @@ theorem marked {x y program target : UInt64} {coin offer : Pubkey} {fee trading 
   · rw [reads h]; exact g
 
 /-- Nor is it the length of any account. -/
-theorem marked_length {x y program : UInt64} {u : Unit} {s t : SvmState} (h : markOvertaken y program s = .ok u t) (ax : Account x)
+theorem marked_length {x y data program : UInt64} {u : Unit} {s t : SvmState} (h : markOvertaken y data program s = .ok u t) (ax : Account x)
     (ay : Account y) (aside : Aside y x) : t.readU64 (x + 80) = s.readU64 (x + 80) := by
   unfold markOvertaken at h
   past h
   split at h
   · past h
+    take_step d v r at h
+    obtain ⟨hd, hv⟩ := CurveHandlers.record_ok r
+    rw [hd, hv] at h
+    iterate 5 past h
     have a1 := ax.1; have a2 := ax.2; have b1 := ay.1; have b2 := ay.2
     have ex : (x + 80).toNat = x.toNat + 80 := plus (by simp; omega)
     have ey : (y + 88 + 11).toNat = y.toNat + 99 := by rw [UInt64.add_assoc]; exact plus (n := 99) (by simp; omega)
@@ -1075,11 +1193,42 @@ theorem leverage_checked {data : UInt64} {u : Unit} {s t : SvmState} (h : openin
   steps [openingTerms] at h
   simpa using h.2.2.2.1
 
+/-- **An offer names one of the two kinds.** -/
+theorem kind_checked {data : UInt64} {u : Unit} {s t : SvmState} (h : openingTerms data s = .ok u t) :
+    s.readU8 (data + 104) ≤ kindFair := by
+  steps [openingTerms] at h
+  exact of_decide_eq_true h.2.2.2.2.1
+
+/-- **A curve's account is marked as overtaken only as the record of an earlier epoch of this coin.** -/
+theorem overtaken_checked {y data program : UInt64} {u : Unit} {s t : SvmState} (h : markOvertaken y data program s = .ok u t)
+    (owned : readPubkey s (y + 40) = readPubkey s program) :
+    readPubkey s (y + 88 + Crv.mint) = readPubkey s (data + 1) ∧ s.readU16 (y + 88 + Crv.epoch) < s.readU16 (data + 33) := by
+  unfold markOvertaken at h
+  take_step here v e at h
+  obtain ⟨eh, rfl⟩ := (pubkeyEq_ok_iff ..).mp e
+  have yes : here = true := by rw [eh]; exact decide_eq_true owned
+  rw [ite_eq_left yes] at h
+  past h
+  take_step d v r at h
+  obtain ⟨rfl, rfl⟩ := CurveHandlers.record_ok r
+  take_step same v e at h
+  obtain ⟨es, rfl⟩ := (pubkeyEq_ok_iff ..).mp e
+  take_step _u v q at h
+  obtain ⟨coin, rfl⟩ := require_ok.mp q
+  take_step old v l at h
+  obtain ⟨rfl, rfl⟩ := load16_ok.mp l
+  take_step new v l at h
+  obtain ⟨rfl, rfl⟩ := load16_ok.mp l
+  take_step _u v q at h
+  obtain ⟨older, rfl⟩ := require_ok.mp q
+  rw [es] at coin
+  exact ⟨of_decide_eq_true coin, of_decide_eq_true older⟩
+
 /-! ### The whole opening -/
 
 /-- **An opening that succeeds stored exactly the terms that its address was made from.** At the end the record of the curve,
-    account 1, holds the coin, the target, the curve fee, the trading fee, the leverage and the price account that stood in the data at the start, and as offer the
-    digest of these six, which is also the seed of the address of the account. The premises are those of the loader's state
+    account 1, holds the coin, the target, the curve fee, the trading fee, the leverage, the price account and the kind that stood in the data at the start, and as offer the
+    digest of these seven, which is also the seed of the address of the account. The premises are those of the loader's state
     (`opened_with_signed` derives them): the accounts lie beside each other with their recorded lengths, the data beside all of
     them, and the curve's key is neither the payer's nor that of the offer's slot, which the Register may write. -/
 theorem open_stores {arr data program : UInt64} {n : Nat} {room : UInt64 → Nat} {u : Unit} {s t : SvmState}
@@ -1089,10 +1238,10 @@ theorem open_stores {arr data program : UInt64} {n : Nat} {room : UInt64 → Nat
     (ad' : Account (data + 8)) (beside' : ∀ i : UInt64, i.toNat < n →
       s.readU64 (arr + 8 * i) ≠ data + 8 ∧ Beside room (s.readU64 (arr + 8 * i)) (data + 8))
     (keys : CallRules.KeyApart s arr 1 [0, 2, 3, 4, 9]) :
-    (∃ offer, Offered (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) offer ∧
+    (∃ offer, Offered (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) (s.readU8 (data + 104)) offer ∧
         CurvePlace.Place (readPubkey s program) offer (s.readBytes (data + 33) 2) (readPubkey s (s.readU64 (arr + 8 * 1) + 8)) ∧
         Terms (s.readU64 (arr + 8 * 1) + 88) (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67))
-          (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) offer t) ∧ s.readU8 (s.readU64 (arr + 8 * 1) + 2) ≠ 0 ∧
+          (s.readU16 (data + 69)) (s.readU8 (data + 71)) (readPubkey s (data + 72)) (s.readU8 (data + 104)) offer t) ∧ s.readU8 (s.readU64 (arr + 8 * 1) + 2) ≠ 0 ∧
       (s.readU8 (data + 71) = 2 ∨ s.readU8 (data + 71) = 3) ∧
       (Sizes s (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 7)) (s.readU64 (arr + 8 * 1)) →
         t.readU64 (s.readU64 (arr + 8 * 1) + 80) = curveSize) := by
@@ -1107,6 +1256,7 @@ theorem open_stores {arr data program : UInt64} {n : Nat} {room : UInt64 → Nat
   have d67 : (data + 67).toNat = data.toNat + 67 := plus (by simp; omega)
   have d69 : (data + 69).toNat = data.toNat + 69 := plus (by simp; omega)
   have d71 : (data + 71).toNat = data.toNat + 71 := plus (by simp; omega)
+  have d104 : (data + 104).toNat = data.toNat + 104 := plus (by simp; omega)
   have d72 : (data + 72).toNat = data.toNat + 72 := plus (by simp; omega)
   have d1 : (data + 1).toNat = data.toNat + 1 := plus (by simp; omega)
   obtain ⟨-, offer, offered, place⟩ := CurvePlace.open_place h inp (by omega) (by omega) nd ng
@@ -1154,12 +1304,13 @@ theorem open_stores {arr data program : UInt64} {n : Nat} {room : UInt64 → Nat
     · omega
     · omega
   obtain ⟨f, g5⟩ := written wr (one ▸ a1) (by omega) (by omega) ⟨by omega, n2⟩ ⟨l4, by omega⟩ (one ▸ out)
-  have half {p : UInt64} (l : data.toNat ≤ p.toNat ∧ p.toNat + 2 ≤ data.toNat + 104) : s4.readU16 p = s.readU16 p := by
+  have half {p : UInt64} (l : data.toNat ≤ p.toNat ∧ p.toNat + 2 ≤ data.toNat + 105) : s4.readU16 p = s.readU16 p := by
     have e : (p + 1).toNat = p.toNat + 1 := plus (by simp; omega)
     simp only [SvmState.readU16, H.signed p (by omega) (by omega), H.signed (p + 1) (by omega) (by omega)]
   rw [one, key_same (s := s) (t := s4) (p := data + 1) (by omega) fun x l1 l2 => H.signed x (by omega) (by omega),
     read64_same (s := s) (t := s4) (p := data + 59) (by omega) fun x l1 l2 => H.signed x (by omega) (by omega),
     half (by omega), half (by omega), show s4.readU8 (data + 71) = s.readU8 (data + 71) from H.signed _ (by omega) (by omega),
+    show s4.readU8 (data + 104) = s.readU8 (data + 104) from H.signed _ (by omega) (by omega),
     key_same (s := s) (t := s4) (p := data + 72) (by omega) fun x l1 l2 => H.signed x (by omega) (by omega), H.offer] at g5
   rw [one] at f
   clear wr
@@ -1221,8 +1372,8 @@ def SystemSizes (x : Instr) : Prop := Sizes x.state (x.slot 0) (x.slot 7) (x.slo
 open PerpUpG0004.Loader in
 /-- **A curve opens with the terms that the opener signed and that its address was made from, or not at all**, from the loader's
     state to the accounts as they are written back. After every accepted `Open` (opcode 0) the account at position 1 holds 688
-    bytes of data: in them the coin, the target, the curve fee, the trading fee, the leverage and the price account that the instruction's data name from the
-    bytes 1, 59, 67, 69, 71 and 72 on, and an offer that is the digest of these six (`Offered`). Its key is the canonical address of
+    bytes of data: in them the coin, the target, the curve fee, the trading fee, the leverage and the price account and the kind that the instruction's data name at the
+    bytes 1, 59, 67, 69, 71, 72 and 104, and an offer that is the digest of these seven (`Offered`). Its key is the canonical address of
     that offer and of the epoch at byte 33.
 
     One thing is a premise: the System program gives the account the length that the program orders (`SystemSizes`). `commitIx` is
@@ -1237,7 +1388,8 @@ theorem opened_with_signed {x : Instr} {t : SvmState} (b : x.Small) (sizes : Sys
       byteArrayReadU64 curve Crv.leverage.toNat = (byteArrayRead x.data 71).toUInt64 ∧
       (byteArrayRead x.data 71 = 2 ∨ byteArrayRead x.data 71 = 3) ∧
       byteArrayReadPubkey curve Crv.priceKey.toNat = byteArrayReadPubkey x.data 72 ∧
-      Offered (byteArrayReadPubkey x.data 1) (byteArrayReadU64 x.data 59) (byteArrayReadU16 x.data 67) (byteArrayReadU16 x.data 69) (byteArrayRead x.data 71) (byteArrayReadPubkey x.data 72)
+      byteArrayRead curve Crv.kind.toNat = byteArrayRead x.data 104 ∧
+      Offered (byteArrayReadPubkey x.data 1) (byteArrayReadU64 x.data 59) (byteArrayReadU16 x.data 67) (byteArrayReadU16 x.data 69) (byteArrayRead x.data 71) (byteArrayReadPubkey x.data 72) (byteArrayRead x.data 104)
         (byteArrayReadPubkey curve Crv.offer.toNat) ∧
       CurvePlace.Place x.program (byteArrayReadPubkey curve Crv.offer.toNat) [byteArrayRead x.data 33, byteArrayRead x.data 34]
         (x.key 1) := by
@@ -1273,13 +1425,14 @@ theorem opened_with_signed {x : Instr} {t : SvmState} (b : x.Small) (sizes : Sys
     have trading : s.readU16 (x.dataAt + 69) = byteArrayReadU16 x.data 69 := p.keeps.data_half b (by rw [o.bytes]; decide)
     have leverage : s.readU8 (x.dataAt + 71) = byteArrayRead x.data 71 := p.keeps.data_byte b (by rw [o.bytes]; decide)
     have price : readPubkey s (x.dataAt + 72) = byteArrayReadPubkey x.data 72 := p.keeps.data_key b (by rw [o.bytes]; decide)
+    have kind : s.readU8 (x.dataAt + 104) = byteArrayRead x.data 104 := p.keeps.data_byte b (by rw [o.bytes]; decide)
     have coin : readPubkey s (x.dataAt + 1) = byteArrayReadPubkey x.data 1 := p.keeps.data_key b (by rw [o.bytes]; decide)
     have b0 := p.keeps.data_byte b (o := 33) (by rw [o.bytes]; decide)
     have b1 := p.keeps.data_byte b (o := 34) (by rw [o.bytes]; decide)
     have epoch : s.readBytes (x.dataAt + 33) 2 = [byteArrayRead x.data 33, byteArrayRead x.data 34] := by
       rw [← b0, ← b1]
       simp [SvmState.readBytes, SvmState.readU8, UInt64.add_assoc]
-    rw [target, fee, trading, coin, leverage, price] at r offered
+    rw [target, fee, trading, coin, leverage, price, kind] at r offered
     rw [leverage] at times
     rw [p.id, epoch, (shows 1 (by decide)).key] at place1
     have setting : settingOf s = settingOf x.state := by rw [p.keeps.rest]; rfl
@@ -1336,7 +1489,8 @@ theorem opened_with_signed {x : Instr} {t : SvmState} (b : x.Small) (sizes : Sys
       (byteArrayReadU64_readByteArray t _ _ _ (by decide) (within 208 (by decide))).trans r.fee,
       (byteArrayReadU64_readByteArray t _ _ _ (by decide) (within 216 (by decide))).trans r.trading,
       (byteArrayReadU64_readByteArray t _ _ _ (by decide) (within 648 (by decide))).trans r.leverage, times,
-      (named Crv.priceKey (by decide)).trans r.price, ?_, ?_⟩
+      (named Crv.priceKey (by decide)).trans r.price,
+      (byteArrayRead_readByteArray t _ _ _ (by decide)).trans r.kind, ?_, ?_⟩
     · rw [offer_]; exact offered
     · rw [offer_]; exact place1
   | buying o | selling o | reopening o | sweeping o | resetting o | handing o | finalizing o => exact (o.other op (by decide)).elim

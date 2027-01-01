@@ -17,7 +17,7 @@ test('close-all takes a further market and one price limit for each', async () =
   try {
     const config = join(dir, 'site.json');
     writeFileSync(config, JSON.stringify({...site, epoch: 0, layout: 'g0004', terms: {target: '2000000', curveFee: 80, tradingFee: 10,
-      leverage: 3, priceAccount: key}}));
+      leverage: 3, priceAccount: key, kind: 0}}));
     const asked = more => run(['close-all', '--rpc', 'http://localhost:1', '--config', config, '--wallet', key, '--portfolio', key, ...more],
       {connectionOf: () => ({}), print: () => {}, note: () => {}});
     for (const more of [['--limits', '1'], ['--also', config, '--limits', '1'], ['--also', config, '--limits', '1,0']]) {

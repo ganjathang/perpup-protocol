@@ -52,3 +52,4 @@ include!("lp/world.rs");
 include!("reopen/world.rs");
 include!("signed/common.rs");
 include!("offers/cases.rs");
+include!("offers/fair.rs");

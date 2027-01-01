@@ -8,7 +8,10 @@ import {isKey, pack} from './bytes.mjs';
 
 export const USDC = 1_000_000n;
 /** The least target is what a pool needs to hold Core's least margin with the fee of taking a position over. */
-export const TERM_RANGES = {target: [2n * USDC, 1_000_000n * USDC], curveFee: [80n, 9_999n], tradingFee: [10n, 1_000n], leverage: [2n, 3n]};
+export const TERM_RANGES = {target: [2n * USDC, 1_000_000n * USDC], curveFee: [80n, 9_999n], tradingFee: [10n, 1_000n], leverage: [2n, 3n],
+  kind: [0n, 1n]};
+/** How the pool fills, chosen by the opener: a bonding curve along its price path, or a fair launch at one price. */
+export const KINDS = {curve: 0n, fair: 1n};
 /** The names of the terms: the numbers, each inside its range, and the price account of the market. */
 export const TERM_NAMES = [...Object.keys(TERM_RANGES), 'priceAccount'];
 
@@ -29,9 +32,9 @@ export function checkTerm(name, value) {
 export const termsOf = source => Object.fromEntries(TERM_NAMES.map(name => [name, checkTerm(name, source?.[name])]));
 
 export function offerId({coin, ...source}) {
-  const {target, curveFee, tradingFee, leverage, priceAccount} = termsOf(source);
+  const {target, curveFee, tradingFee, leverage, priceAccount, kind} = termsOf(source);
   return createHash('sha256').update('PUOFFER2').update(pack(['key', coin], ['u64', target], ['u16', curveFee], ['u16', tradingFee],
-    ['u8', leverage], ['key', priceAccount])).digest();
+    ['u8', leverage], ['key', priceAccount], ['u8', kind])).digest();
 }
 
 /** The offer as the records and the addresses of `addresses.mjs` name it. */

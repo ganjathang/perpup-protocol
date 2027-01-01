@@ -45,7 +45,7 @@ export function sourceProblem(source, {priceProgram, priceAccount, coin}) {
 }
 
 /**
- * Opens the curve of `coin` with `{target, curveFee, tradingFee, leverage, priceAccount}`, which the opener chose. They are signed here, the Curve makes
+ * Opens the curve of `coin` with `{target, curveFee, tradingFee, leverage, priceAccount, kind}`, which the opener chose. They are signed here, the Curve makes
  * the address from them, and nothing can change them later. `source` is the price account as it was read, or as the
  * transaction before this one leaves it: the Curve opens only on a finished one of this coin (`sourceProblem`), and this
  * throws with the reason otherwise. `platform.priceProgram` is the price program.
@@ -63,7 +63,7 @@ export function open(platform, {coin, epoch, payer, rentBase, rentPerByte, slotF
     readonly(terms.priceAccount),
   ], ['u8', 0], ['key', coin], ['u16', epoch], ['u64', rentBase], ['u64', rentPerByte], ['u64', slotFund],
   ['u64', terms.target], ['u16', terms.curveFee], ['u16', terms.tradingFee],
-  ['u8', terms.leverage], ['key', terms.priceAccount]);
+  ['u8', terms.leverage], ['key', terms.priceAccount], ['u8', terms.kind]);
 }
 
 /**

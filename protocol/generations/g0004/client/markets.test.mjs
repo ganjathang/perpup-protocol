@@ -33,7 +33,7 @@ const PRICE = SITE.terms.priceAccount;
 const PRICE_PROGRAM = address(44);
 const RELEASE = address(43);
 const {epoch: _, terms: __, ...COIN} = SITE;
-const OFFERS = [SITE.terms, {target: 250_000_000n, curveFee: 170n, tradingFee: 350n, leverage: 2n, priceAccount: address(45)}];
+const OFFERS = [SITE.terms, {target: 250_000_000n, curveFee: 170n, tradingFee: 350n, leverage: 2n, priceAccount: address(45), kind: 0n}];
 const putKey = (data, offset, key) => decodeBase58(key, 32).copy(data, offset);
 const keyBytes = key => decodeBase58(key, 32);
 const le = (value, size) => {
@@ -48,7 +48,7 @@ const config = pda(SITE.register, 'rcfg');
 function offerAddresses(terms, epoch, number) {
   const offer = createHash('sha256').update('PUOFFER2').update(keyBytes(SITE.mint))
     .update(le(terms.target, 8)).update(le(terms.curveFee, 2)).update(le(terms.tradingFee, 2))
-    .update(le(terms.leverage, 1)).update(keyBytes(terms.priceAccount)).digest();
+    .update(le(terms.leverage, 1)).update(keyBytes(terms.priceAccount)).update(le(terms.kind, 1)).digest();
   const curve = pda(SITE.curve, 'curv', offer, le(epoch, 2));
   const pool = pda(SITE.wrapper, 'curv', keyBytes(curve), le(epoch, 2));
   return {offer, curve, pool, market: pda(SITE.wrapper, 'mrkt', keyBytes(pool), le(number, 8)),
@@ -80,8 +80,8 @@ function world({graduated = false, supply = 1_000n, offers = OFFERS} = {}) {
     const mint = record(SOL_TOKEN_PROGRAM, 82, '', [], [[36, supply], [44, 6, 1], [45, 1, 1]]);
     const curveLinks = graduated ? [[344, at.pool], [376, RELEASE], [504, at.market]] : [];
     const curve = record(SITE.curve, 688, 'PUCURVE9', [[16, SITE.mint], [48, at.shareMint], [80, at.reserve], [112, at.fees], ...curveLinks],
-      [[8, graduated ? 2 : 0, 1], [12, epoch, 2], [176, terms.target], [184, 4n * terms.target], [192, 4_000n * terms.target - supply],
-        [200, supply ? 10_000n : 0n], [208, terms.curveFee], [216, terms.tradingFee], [496, 19]]);
+      [[8, graduated ? 2 : 0, 1], [12, epoch, 2], [176, terms.target], [184, 4n * terms.target], [192, 2_000n * terms.target - supply],
+        [200, supply ? 10_000n : 0n], [14, terms.kind, 1], [208, terms.curveFee], [216, terms.tradingFee], [496, 19]]);
     at.offer.copy(curve.data, 576);
     curve.data.writeBigUInt64LE(terms.leverage, 648);
     putKey(curve.data, 656, terms.priceAccount);
@@ -234,7 +234,7 @@ test('a curve opens only on a finished price account of its coin, and the reason
     ...[40, 89, 109, 117, 288].map(at => [changed(at, 1), /other parameters/]), [changed(41, 1), /another coin/]]) {
     assert.match(sourceProblem(source, asked), reason);
     assert.throws(() => open({...COIN, priceProgram: SOURCE_PROGRAM}, {coin: SITE.mint, epoch: 0, target: 500_000_000n,
-      curveFee: 95n, tradingFee: 25n, leverage: 3n, priceAccount, source, payer: WALLET, rentBase: 1n, rentPerByte: 2n,
+      curveFee: 95n, tradingFee: 25n, leverage: 3n, kind: 0n, priceAccount, source, payer: WALLET, rentBase: 1n, rentPerByte: 2n,
       slotFund: 3n}), reason);
   }
 });
@@ -249,7 +249,7 @@ test('opening, purchase and sale wire messages name their terms, limits and dest
     const ix = open(site, {coin: SITE.mint, epoch, ...terms, source, payer: WALLET, rentBase: 1n, rentPerByte: 2n, slotFund: 3n});
     const opening = fromMessage([ix], SITE.curve);
     assert.deepEqual(opening.data, Buffer.concat([Buffer.of(0), keyBytes(SITE.mint), le(epoch, 2), le(1, 8), le(2, 8), le(3, 8),
-      le(terms.target, 8), le(terms.curveFee, 2), le(terms.tradingFee, 2), le(terms.leverage, 1), keyBytes(terms.priceAccount)]));
+      le(terms.target, 8), le(terms.curveFee, 2), le(terms.tradingFee, 2), le(terms.leverage, 1), keyBytes(terms.priceAccount), le(0, 1)]));
     assert.deepEqual([0, 1, 2, 3, 4, 8, 9, 11].map(i => opening.accounts[i]),
       [WALLET, market.curve, market.shareMint, market.reserve, market.fees, config, market.slot, SITE.mint].map(keyBytes));
     wireFlags(opening, [0], [0, 1, 2, 3, 4, 9]);

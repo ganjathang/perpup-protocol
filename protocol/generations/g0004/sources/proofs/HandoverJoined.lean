@@ -23,7 +23,7 @@ open LeanSVM LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Ca
   PerpUpG0004.EntryProofs
 open PerpUpG0004.GraduationProofs (held)
 open PerpUpG0004.HandoverMoney (nth written Paying supplyAt)
-open PerpUpG0004.Curve (handover Tok.amount Mint.supply tokenSize mintSize Crv.target Crv.reserve Crv.pot Crv.poolPart curveSize)
+open PerpUpG0004.Curve (handover Tok.amount Mint.supply tokenSize mintSize Crv.target Crv.reserve Crv.pot Crv.poolPart Crv.kind Crv.feeBps curveSize)
 open PerpUpG0004.Wrapper (callHandover tokenAmount Mkt.buffer Pfl.capital)
 
 /-! ### The run, with the state before the call -/
@@ -126,6 +126,14 @@ theorem seats : ∀ j : UInt64, j.toNat < 15 → (seat j).toNat < 29 := by
   have all : ∀ k : Fin 15, (given.getD k.val 0).toNat < 29 := by decide
   exact all ⟨j.toNat, l⟩
 
+/-- A byte of the data of an account that is as it was. -/
+theorem same_byte {x o : UInt64} {s t : SvmState} (h : Same x s t) (a : Account x) (l : o.toNat ≤ 4096) :
+    t.mem (x + 88 + o) = s.mem (x + 88 + o) := by
+  have big := a.2
+  have e1 : (x + 88).toNat = x.toNat + 88 := plus (by simp; omega)
+  have e : (x + 88 + o).toNat = x.toNat + 88 + o.toNat := by rw [plus (by omega), e1]
+  exact h _ ⟨by omega, by omega, by omega⟩
+
 /-- **The money of a market start, from the curve's escrows to the pool.** An accepted `graduate` runs from `s` to `t`. The curve
     record, account 24, names at the entry a reserve `R`, and its buffer, pot and part of the pool are together `K`. `X` is what
     pot and part of the pool add to the capital: both, but no more than the supply above the target. The Curve's `handover` ran for
@@ -148,7 +156,7 @@ theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64
     let crv := s.readU64 (arr + 8 * 24)
     let R := s.readU64 (crv + 88 + Crv.reserve)
     let K := CurveRecord.kept s crv
-    let X := min (CurveRecord.at_ s crv Crv.pot + CurveRecord.at_ s crv Crv.poolPart)
+    let X := min (min (CurveRecord.at_ s crv Crv.pot + CurveRecord.at_ s crv Crv.poolPart) (HandoverMoney.capitalNat s crv))
       ((held s arr 9 Mint.supply).toNat - (s.readU64 (crv + 88 + Crv.target)).toNat)
     (s.readU64 (crv + 88 + Crv.target)).toNat ≤ (held s arr 9 Mint.supply).toNat ∧
       (later s t arr 25 tokenAmount).toNat + R.toNat = (held s arr 25 tokenAmount).toNat ∧
@@ -240,6 +248,14 @@ theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64
     (f0.word (by rw [q24, show curveSize.toNat = 688 from rfl]; exact l)).trans (n24.word (acc_ 24 (by decide)) (by omega))
   have counted (o : UInt64) (l : o.toNat + 8 ≤ 688) : CurveRecord.at_ x (nth x arr' 0) o = CurveRecord.at_ s crv o :=
     congrArg UInt64.toNat (counter o l)
+  have kinded : x.readU8 (nth x arr' 0 + 88 + Crv.kind) = s.readU8 (crv + 88 + Crv.kind) := by
+    have there : x.mem (nth x arr' 0 + 88 + Crv.kind) = n.mem (s.readU64 (arr + 8 * 24) + 88 + Crv.kind) :=
+      f0.data 14 (by rw [q24, show curveSize.toNat = 688 from rfl]; decide)
+    exact there.trans (same_byte n24 (acc_ 24 (by decide)) (by decide))
+  have capital : HandoverMoney.capitalNat x (nth x arr' 0) = HandoverMoney.capitalNat s crv := by
+    unfold HandoverMoney.capitalNat
+    rw [kinded, counter Crv.target (by decide), counter Crv.feeBps (by decide), counted Crv.pot (by decide),
+      counted Crv.poolPart (by decide)]
   have whole : CurveRecord.kept x (nth x arr' 0) = K := by
     unfold CurveRecord.kept
     rw [counted _ (by decide), counted _ (by decide), counted _ (by decide)]; rfl
@@ -274,7 +290,7 @@ theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64
     exact (back 8 19 (by decide) (by decide) (by decide)).word (by rw [s8]; decide)
   rw [reserve] at p7 p4
   rw [h6, counter _ (by decide)] at above
-  rw [h6, counted _ (by decide), counted _ (by decide), counter _ (by decide)] at px
+  rw [h6, counted _ (by decide), counted _ (by decide), capital, counter _ (by decide)] at px
   rw [whole] at p8 p5
   rw [px] at p7 p8
   have e7 := w1.symm

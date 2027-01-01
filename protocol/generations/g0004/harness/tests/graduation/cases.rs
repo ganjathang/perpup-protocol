@@ -316,6 +316,35 @@ fn a_market_starts_only_on_the_reserved_and_settled_price() {
     }
 }
 
+/// What the Register record copies comes from a market and a portfolio of the program that holds the DEX, each with the
+/// length and the mark of its kind, and the unit is the price account's. Each is required on its own, and the Verifier asks
+/// for the two at the pool's addresses.
+#[test]
+fn a_market_starts_only_with_a_market_and_a_portfolio_of_the_dex() {
+    let world = World::reserved();
+    let g = world.graduation();
+    let mut started = world.clone();
+    accepted(&mut started, &g.ixs(), &[]);
+    let stand_in = named("stand-in");
+    for (position, real) in [(17, g.pool.market), (18, g.pool.portfolio)] {
+        let good = started.sim.get_account(&real).unwrap();
+        let refuses = |change: fn(&mut Account), program: &'static str, code: u32| {
+            let (mut other, mut account, mut changed) = (world.clone(), good.clone(), g.clone());
+            change(&mut account);
+            other.sim.set_constructed(stand_in, account);
+            changed.finalize.accounts[position].pubkey = stand_in;
+            refused(&other, &changed.ixs(), &[], program, code);
+        };
+        refuses(|a| a.owner = wrapper(), "Curve", 1195);
+        refuses(|a| { a.data.pop(); }, "Curve", 1195);
+        refuses(|a| a.data[0] ^= 1, "Curve", 1195);
+        refuses(|_| {}, "Verifier", if position == 17 { 1302 } else { 1314 });
+    }
+    let mut unit = g.clone();
+    unit.finalize.data[9] ^= 3;
+    refused(&world, &unit.ixs(), &[], "Curve", 1121);
+}
+
 #[test]
 fn faulty_wrappers_cannot_graduate() {
     for (fault, program, code) in [
@@ -327,12 +356,12 @@ fn faulty_wrappers_cannot_graduate() {
         let out = send(&mut world.clone(), &[], &world.graduation().ixs());
         caught_by_refusal(fault, &out, program, code);
     }
-    // Without the Wrapper's own check of the price account or of "settled", the Verifier still refuses.
-    for (fault, which, code) in [("price_binding", 0, 1529), ("unsettled", 1, 1361)] {
+    // Without the Wrapper's own check of the price account the Curve still refuses, and without that of "settled" the Verifier.
+    for (fault, which, program, code) in [("price_binding", 0, "Curve", 1121), ("unsettled", 1, "Verifier", 1361)] {
         let path = changed_build(fault);
         let [first, second] = foreign_and_unsettled(&World::reserved_with(&[("WRAPPER", &path)]));
         let (world, g) = if which == 0 { first } else { second };
-        caught_by_refusal(fault, &send(&mut world.clone(), &[], &g.ixs()), "Verifier", code);
+        caught_by_refusal(fault, &send(&mut world.clone(), &[], &g.ixs()), program, code);
     }
     // The Wrapper's ceiling check widened: the Verifier's own bound still holds.
     let path = changed_build("ceiling");
