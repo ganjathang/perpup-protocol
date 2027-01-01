@@ -1257,6 +1257,34 @@ test('both requests create the accounts that their execution pays into, within t
   }
 });
 
+// Wallets close emptied token accounts for their rent, and anyone can send SOL to the address of one that is gone.
+test('a token account that is closed, or an address that only holds SOL, is created again by the command that pays into it', async () => {
+  for (const left of [null, {owner: '11111111111111111111111111111111', data: Buffer.alloc(0), lamports: 1_000_000}]) {
+    const {accounts, markets: [selected], node} = world({graduated: true});
+    const nonce = 7;
+    const request = pda(SITE.wrapper, 'lprq', keyBytes(selected.pool), keyBytes(WALLET), le(nonce, 4));
+    const depositEscrow = pda(SITE.wrapper, 'desc', keyBytes(selected.pool));
+    putKey(accounts.get(selected.pool).data, 368, depositEscrow);
+    const pending = record(SITE.wrapper, 208, 'PULPRQ02', [[16, selected.pool], [48, WALLET], [80, ata(SITE.quoteMint)], [112, selected.userShares]],
+      [[11, 3, 1], [12, nonce, 4], [144, 123n], [152, 45n], [184, 100n], [192, 100n]]);
+    accounts.set(request, pending);
+    for (const address of [ata(SITE.quoteMint), selected.userShares]) {
+      if (left) accounts.set(address, left);
+      else accounts.delete(address);
+    }
+    const connection = {getMultipleAccounts: async asked => ({context: {slot: 1}, value: asked.map(address => accounts.get(address) ?? null)})};
+    const {load} = nodeOf(connection, {note: () => {}});
+    const creates = async command => (await transaction(COIN, {...node, load}, WALLET, command, {market: selected.market, nonce}))
+      .instructions.filter(ix => ix.programId === ASSOCIATED_TOKEN_PROGRAM).map(ix => ix.keys[1].pubkey);
+    assert.deepEqual(await creates('collect'), [ata(SITE.quoteMint), selected.userShares]);
+    // A waiting redemption: cancelled, its shares come back; executed, it pays both.
+    pending.data[11] = 0;
+    pending.data[9] = 1;
+    assert.deepEqual(await creates('cancel'), [selected.userShares]);
+    assert.deepEqual(await creates('execute'), [ata(SITE.quoteMint), selected.userShares]);
+  }
+});
+
 test('who executes the request of somebody else creates and pays no token account', async () => {
   const {accounts, markets: [selected], node} = world({graduated: true});
   const {pool, shareMint, market, maker, price, feeEscrow, shareEscrow} = selected;

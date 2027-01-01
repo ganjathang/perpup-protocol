@@ -9,7 +9,7 @@ import {readFileSync, realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {Connection, Keypair, decodeBase58, encodeBase58, simulate} from '../../../../client/lib/solana.mjs';
-import {CLOCK_SYSVAR, curveAddresses} from './addresses.mjs';
+import {CLOCK_SYSVAR, SYSTEM_PROGRAM, curveAddresses} from './addresses.mjs';
 import {isKey, pack} from './bytes.mjs';
 import {LAYOUT_LINES} from './deployments.mjs';
 import {closePackets} from './close-all.mjs';
@@ -143,7 +143,9 @@ const hostOf = url => (URL.canParse(url) ? new URL(url).host : 'the address give
 /** A node as `exits.mjs` reads it. */
 export function nodeOf(connection, {note = console.error, budget = publicRpcBudget()} = {}) {
   limitRpc(connection, budget);
-  const data = account => account && {owner: account.owner, data: account.data};
+  // Anyone can send SOL to an address. One that holds only SOL holds no account, and is opened as a missing one is.
+  const data = account => (account && !(account.owner === SYSTEM_PROGRAM && !account.data.length)
+    ? {owner: account.owner, data: account.data} : null);
   return {
     note,
     load: async addresses => {
