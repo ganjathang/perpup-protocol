@@ -240,6 +240,25 @@ test('a curve opens only on a finished price account of its coin, and the reason
   }
 });
 
+test('no curve is opened on a price account whose number a market cannot start with', () => {
+  const priceAccount = address(42);
+  const asked = {priceProgram: SOURCE_PROGRAM, priceAccount, coin: SITE.mint};
+  const finished = priceRecord(priceAccount);
+  const keeping = price => {
+    const data = Buffer.from(finished.data);
+    data.writeBigUInt64LE(price, 73);
+    return {...finished, data};
+  };
+  // A record keeps no price until its first look; one in the policy's range is what a market takes.
+  for (const price of [0n, 10_000_000n, 100_000_000n, 999_999_999n]) assert.equal(sourceProblem(keeping(price), asked), null, String(price));
+  for (const price of [1n, 9_999_999n, 1_000_000_000n, 10n ** 12n]) {
+    assert.match(sourceProblem(keeping(price), asked), /cannot start/, String(price));
+    assert.throws(() => open({...COIN, priceProgram: SOURCE_PROGRAM}, {coin: SITE.mint, epoch: 0, target: 500_000_000n,
+      curveFee: 95n, tradingFee: 25n, leverage: 3n, kind: 0n, priceAccount, source: keeping(price), payer: WALLET, rentBase: 1n,
+      rentPerByte: 2n, slotFund: 3n}), /cannot start/);
+  }
+});
+
 test('opening, purchase and sale wire messages name their terms, limits and destinations for each offer', async () => {
   const {markets, node} = world();
   const userQuote = address(65);

@@ -6,6 +6,7 @@ import {pack} from '../bytes.mjs';
 import {keyBytes} from '../../../../../client/lib/solana.mjs';
 import {offerKey, termsOf} from '../offer.mjs';
 import {purchaseData} from '../purchase.mjs';
+import {policyConstants} from '../../sources/policy/commitment.mjs';
 import {payer as paying, readonly, signer, writable} from './metas.mjs';
 
 const instruction = (platform, keys, ...fields) => ({programId: platform.curve, keys, data: pack(...fields)});
@@ -23,10 +24,13 @@ const trade = (platform, a, {user, userShares, userQuote}) => [
  * confidence, four numbers of 16 bits in each word; the age in seconds and the cap in basis points. */
 const POOL_RECORD = [14_074_393_080_889_360n, 140_737_509_836_062_724n];
 const PYTH_RECORD = [120n, 500n];
+/** The range of prices at which a market reserves and starts. */
+const [PRICE_MIN, PRICE_MAX] = ['PRICE_MIN', 'PRICE_MAX'].map(name => BigInt(new Map(policyConstants()).get(name)));
 
 /**
  * Why no curve of `coin` opens with the price account `priceAccount`, or `null` if one does: the account has to be a
- * finished record of the price program `priceProgram` for this coin, with the parameters that the market reads. `source` is
+ * finished record of the price program `priceProgram` for this coin, with the parameters that the market reads and, once it
+ * keeps a price, one that a market can start with. `source` is
  * what was read at that address, `{address, owner, data}`, or nothing where there is no account. It may still be warming
  * up: how many prices it has taken is not looked at.
  */
@@ -41,7 +45,12 @@ export function sourceProblem(source, {priceProgram, priceAccount, coin}) {
     || data.readBigUInt64LE(109) !== timing || data.readBigUInt64LE(117) !== counts) {
     return 'the price account has another layout or other parameters than this market reads';
   }
-  return data.subarray(41, 73).equals(keyBytes(coin)) ? null : 'the price account prices another coin';
+  if (!data.subarray(41, 73).equals(keyBytes(coin))) return 'the price account prices another coin';
+  // The unit of a record is fixed with it. A market reserves and starts only while the number lies in the policy's
+  // range, so one outside it serves no market. A record keeps no price before its first look.
+  const price = data.readBigUInt64LE(73);
+  return !price || price >= PRICE_MIN && price <= PRICE_MAX ? null :
+    'a market cannot start with the price this account keeps: use one with another unit';
 }
 
 /**
