@@ -250,6 +250,27 @@ theorem closing_met : ∃ down over close, Ending made.market.new made.pid abiWO
 def funded (pot : Rec.Market.Put) : ChainAcct :=
   { made.market.new with data := DslLifecycle.applyWordsBytes made.market.new.data (Rec.Market.set [pot]).words }
 
+/-- What one atom in a pot leaves of a market that was just made: everything but that pot. For any market `m`, so that nothing of
+    `made` is evaluated here. -/
+theorem with_atom {m : Rec.Market} {t : Percolator.Core.Impl.CreateMarket.Terms} {slot : UInt64} (is : Made m t slot) {pot : Rec.Market.Put}
+    (h : pot = .buffer 1 ∨ pot = .insurance 1) :
+    Unused (Rec.Market.Put.apply pot m) ∧ (Rec.Market.Put.apply pot m).status = STATUS_ACTIVE ∧
+      (Rec.Market.Put.apply pot m).lastOracleSlot = slot ∧ (Rec.Market.Put.apply pot m).maxStaleness = t.maxStaleness ∧
+      (Rec.Market.Put.apply pot m).rentTo = t.rentTo ∧
+      Fits ((Rec.Market.Put.apply pot m).insurance.toNat + (Rec.Market.Put.apply pot m).buffer.toNat) ∧
+      ¬((Rec.Market.Put.apply pot m).insurance = 0 ∧ (Rec.Market.Put.apply pot m).buffer = 0) := by
+  have u := is.unused
+  have i := is.insurance; have b := is.buffer
+  rcases h with rfl | rfl
+  · refine ⟨⟨u.long, u.short, u.unitsLong, u.unitsShort, u.legs, u.gains, u.pool, u.rewards⟩, is.status, is.since, is.bound, is.rent, ?_,
+      fun q => absurd (show (1 : UInt64) = 0 from q.2) (by decide)⟩
+    show Fits (m.insurance.toNat + (1 : UInt64).toNat)
+    rw [i]; unfold Fits; decide
+  · refine ⟨⟨u.long, u.short, u.unitsLong, u.unitsShort, u.legs, u.gains, u.pool, u.rewards⟩, is.status, is.since, is.bound, is.rent, ?_,
+      fun q => absurd (show (1 : UInt64) = 0 from q.1) (by decide)⟩
+    show Fits ((1 : UInt64).toNat + m.buffer.toNat)
+    rw [b]; unfold Fits; decide
+
 /-- **One atom from a stranger is enough.** The market of `made` with one atom in the buffer or in the insurance, and nothing else
     changed: the first two calls are accepted and the close is refused. How the atom got there is not part of this; Core's proofs of
     its deposits say that they change just this field, and the harness makes both deposits. -/
@@ -268,35 +289,12 @@ theorem funded_met {pot : Rec.Market.Put} (h : pot = .buffer 1 ∨ pot = .insura
   have s : Stored (funded pot) := ⟨by show made.market.new.key = _; rw [made_.1.2.1, was]; rfl, at_.2.2.1⟩
   obtain ⟨down, over, close, slot, e⟩ := ending_met s 9_002 (show Fits (5 + made.market.new.lamports.toNat) by
     rw [l]; unfold Fits; decide)
-  have u := m.unused
+  obtain ⟨unused, active, since, bound, rent, fits, kept⟩ := with_atom m h
+  rw [← now] at unused active since bound rent fits kept
   have slot1 : made.c.slot = 1 := rfl
   have stale : made.terms.maxStaleness = Policy.MARKET_MAX_STALENESS_SLOTS := by rw [made_terms]; rfl
   have payer : made.terms.rentTo = abiWOwnerKey := by rw [made_terms]; rfl
-  obtain ⟨a, b, c, -⟩ := closes_iff_empty e at_
-    (by
-      rw [now]
-      rcases h with rfl | rfl <;> exact ⟨u.long, u.short, u.unitsLong, u.unitsShort, u.legs, u.gains, u.pool, u.rewards⟩)
-    (by rw [now]; rcases h with rfl | rfl <;> exact m.status)
-    (by
-      have since := m.since; have bound := m.bound
-      rw [now, slot]
-      rcases h with rfl | rfl <;>
-        (show (Rec.Market.readBytes made.market.new.data).lastOracleSlot.toNat +
-            (Rec.Market.readBytes made.market.new.data).maxStaleness.toNat < _
-         rw [since, bound, slot1, stale]; decide))
-    (by rw [now]; rcases h with rfl | rfl <;> exact m.rent.trans payer)
-    (by
-      have i := m.insurance; have b := m.buffer
-      rw [now]; unfold Fits
-      rcases h with rfl | rfl
-      · show (Rec.Market.readBytes made.market.new.data).insurance.toNat + (1 : UInt64).toNat < _
-        rw [i]; decide
-      · show (1 : UInt64).toNat + (Rec.Market.readBytes made.market.new.data).buffer.toNat < _
-        rw [b]; decide)
-  refine ⟨down, over, close, e, a, b, fun ok => absurd (c.mp ok) ?_⟩
-  rw [now]
-  rcases h with rfl | rfl
-  · exact fun q => absurd (show (1 : UInt64) = 0 from q.2) (by decide)
-  · exact fun q => absurd (show (1 : UInt64) = 0 from q.1) (by decide)
+  obtain ⟨a, b, c, -⟩ := closes_iff_empty e at_ unused active (by rw [since, bound, slot, slot1, stale]; decide) (rent.trans payer) fits
+  exact ⟨down, over, close, e, a, b, fun ok => kept (c.mp ok)⟩
 
 end PerpUpG0004.MarketClosingChecks

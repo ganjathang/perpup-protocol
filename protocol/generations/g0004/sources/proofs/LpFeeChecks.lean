@@ -147,6 +147,11 @@ theorem key_is {p w0 w1 w2 w3 : UInt64} {s : SvmState} (h0 : s.readU64 p = w0) (
   rw [UInt64.add_zero, h0, h1, h2, h3]
   simp
 
+/-- A byte written before `finals`, and away from them, is still there. For any state `t`, so that nothing of it is evaluated. -/
+theorem last_byte {s : SvmState} (t : SvmState) (a : UInt64) (v : UInt8) (is : s.mem a = (GraduationProofs.put (t.writeU8 a v) finals).mem a)
+    (far : a.toNat < 0x400000000 ∨ (0x400010058 ≤ a.toNat ∧ a.toNat < 0x40001005d)) : s.readU8 a = v :=
+  is.trans <| (finals_far a far _).trans (mem_writeU8_same t a v)
+
 /-- A market of this instance with status 2 is known as resolved. -/
 theorem known_two {market p : UInt64} {s : SvmState} (o0 : s.readU64 (market + 40) = CORE_PROGRAM_0) (o1 : s.readU64 (market + 40 + 8) = CORE_PROGRAM_1)
     (o2 : s.readU64 (market + 40 + 16) = CORE_PROGRAM_2) (o3 : s.readU64 (market + 40 + 24) = CORE_PROGRAM_3) (len : s.readU64 (market + 80) = marketSize)
@@ -169,72 +174,92 @@ theorem known_two {market p : UInt64} {s : SvmState} (o0 : s.readU64 (market + 4
   unfold statusOf
   rw [run]
 
-/-- The premises of `settle_orders` and of what follows from it (`Accepted`, except that the run succeeds, which a `#guard`
-    below evaluates) hold together in `settling`, and so do those about the carry and the fee escrow. -/
-theorem settling_met : Block settling arr ∧ 3104 ≤ settling.stackSp.toNat ∧ acct settling arr Blk.pool = base 0 ∧
-    statusOf (acct settling arr Blk.market) (acct settling arr Blk.pool + 88) settling = 2 ∧
-    (∀ i ∈ used, Sized room settling (acct settling arr i)) ∧ Distinct room settling arr ∧
-    (carryAt settling arr).toNat < 10000 ∧ Account (base 13) ∧ (∀ i ∈ used, Beside room (acct settling arr i) (base 13)) ∧
-    base 13 ∉ used.map (acct settling arr) ∧
-    (settling.readU64 (base 0 + 88 + Pool.treasuryHeld)).toNat ≤ (held settling (acct settling arr Blk.feeEscrow)).toNat ∧
-    (held settling (acct settling arr Blk.feeEscrow)).toNat + (treasuryPart settling arr).toNat < 2 ^ 64 := by
-  obtain ⟨sp', record, mem⟩ := world_is
-  generalize settling = s at sp' record mem ⊢
-  have sp : s.stackSp.toNat = 0x200001000 := by rw [sp']; rfl
+/-- What the statements below use of `settling`. They are proved for any such state and one by one, so that a kernel neither unfolds the
+    state nor holds all of them at once. -/
+structure Settled (s : SvmState) : Prop where
+  sp : s.stackSp.toNat = 0x200001000
+  record : ∀ y, s.callerSlotOrigDataLens y = some (s.readU64 (y + 80))
+  mem : ∀ a, s.mem a =
+    (GraduationProofs.put (((place built 0 positions).writeU32 (base 2 + 88) marketMagic).writeU8 (base 2 + 88 + Mkt.status) 2) finals).mem a
+
+theorem settled : Settled settling := ⟨by rw [world_is.1]; rfl, world_is.2.1, world_is.2.2⟩
+
+section
+variable {s : SvmState} (h : Settled s)
+include h
+
+theorem Settled.at_ {q x : UInt64} (e : GraduationProofs.seen q finals none = some x) (fits : q.toNat + 8 ≤ 2 ^ 64) : s.readU64 q = x :=
+  (read64_same fits fun y _ _ => h.mem y).trans (GraduationProofs.word e fits (by decide))
+
+theorem Settled.slot (i : UInt64) (l : i.toNat < positions.length) : s.readU64 (arr + 8 * i) = base positions[i.toNat] := by
+  have mem := h.mem
   have a : arr.toNat = 0x300000000 := rfl
   obtain ⟨-, -, inside⟩ := slot_at built 0 positions (by decide)
   have w8 := wrote8 ((place built 0 positions).writeU32 (base 2 + 88) marketMagic) (p := base 2 + 88 + Mkt.status) (v := 2)
   have w32 := wrote32 (place built 0 positions) (p := base 2 + 88) (v := marketMagic) (by decide)
   have b1 : (base 2 + 88 + Mkt.status).toNat = 0x40001005c := rfl
   have b2 : (base 2 + 88).toNat = 0x400010058 := rfl
-  have slot (i : UInt64) (l : i.toNat < positions.length) : s.readU64 (arr + 8 * i) = base positions[i.toNat] := by
-    have := inside i.toNat l
-    rw [Nat.zero_add, UInt64.ofNat_toNat] at this
-    refine Eq.trans ?_ this
-    have n : positions.length = 12 := rfl
-    have e : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by
-      rw [UInt64.toNat_add, UInt64.toNat_mul]; simp; omega
-    exact read64_same (by omega) fun y _ m => (mem y).trans <| (finals_far y (by omega) _).trans <| (w8.mem y (by omega)).trans (w32.mem y (by omega))
-  have at' {q x : UInt64} (e : GraduationProofs.seen q finals none = some x) (fits : q.toNat + 8 ≤ 2 ^ 64) : s.readU64 q = x :=
-    (read64_same fits fun y _ _ => mem y).trans (GraduationProofs.word e fits (by decide))
-  obtain ⟨inp, spaced⟩ := laid_out sp (by decide) (by simp [positions]) slot
-  have name : ∀ i ∈ used, acct s arr i = base i := by
-    intro i m
-    simp only [used, List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact slot _ (by decide)
-  have sized : ∀ i ∈ used, Sized room s (acct s arr i) := fun i m => by
-    have all : ∀ i ∈ used, i ∈ sizes.map Prod.fst := by simp [used, sizes]
-    rw [name i m]
-    obtain ⟨w, mw, rfl⟩ := List.mem_map.mp (all i m)
-    exact sized_all (l := finals) (sizes := sizes) record at' (by decide +kernel) w mw
-  have n0 := name Blk.pool (by decide); have n2 := name Blk.market (by decide); have n3 := name Blk.portfolio (by decide)
-  have n6 := name Blk.feeEscrow (by decide); have n8 := name Blk.vault (by decide)
-  have k0 : s.readU64 (base 0 + 8) = poolWord := at' (by decide) (by decide)
-  have k2 : s.readU64 (base 2 + 8) = 0x2222 := at' (by decide) (by decide)
-  have k3 : s.readU64 (base 3 + 8) = 0x3333 := at' (by decide) (by decide)
-  have k6 : s.readU64 (base 6 + 8) = 0xffff := at' (by decide) (by decide)
-  have k8 : s.readU64 (base 8 + 8) = 0xeeee := at' (by decide) (by decide)
-  have differ {x y v w : UInt64} (hx : s.readU64 (x + 8) = v) (hy : s.readU64 (y + 8) = w) (n : v ≠ w) : readPubkey s (x + 8) ≠ readPubkey s (y + 8) :=
-    fun e => n (hx.symm.trans ((congrArg (·.w0) e).trans hy))
-  have status : s.readU8 (base 2 + 88 + Mkt.status) = 2 :=
-    (mem _).trans <| (finals_far _ (by decide) _).trans (by simp [SvmState.writeU8])
-  have magic : s.readU32 (base 2 + 88) = marketMagic :=
-    (read32_same (by decide) fun y _ m => (mem y).trans <| (finals_far y (by omega) _).trans (w8.mem y (by omega))).trans (readU32_writeU32_same ..)
-  have far : ∀ i ∈ used, Beside room (base i) (base 13) := by
-    intro i m
-    simp only [used, List.mem_cons, List.not_mem_nil, or_false] at m
-    unfold Beside Aside room
-    rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  have carry : carryAt s arr = 6000 := by unfold carryAt; rw [n0]; exact at' (by decide) (by decide)
-  have reward : rewardOf s arr = 1003 := by unfold rewardOf; rw [n2]; exact at' (by decide) (by decide)
-  have fee : held s (base 6) = 60 := at' (by decide) (by decide)
-  refine ⟨⟨by rw [sp, a]; decide, by decide, fun i m => inp.acc i (used_small i m), fun i m j n => inp.apart i j (used_small i m) (used_small j n)⟩,
-    by rw [sp]; decide, n0, ?_, sized, ⟨fun i m j n => spaced i j (used_small i m) (used_small j n), ?_, ?_, ?_⟩,
-    by rw [carry]; decide, by unfold Account; decide, fun i m => by rw [name i m]; exact far i m, ?_, ?_, ?_⟩
-  · rw [n0, n2]
-    exact known_two (at' (by decide) (by decide)) (at' (by decide) (by decide)) (at' (by decide) (by decide)) (at' (by decide) (by decide)) (at' (by decide) (by decide))
-      magic (at' (by decide) (by decide)) (at' (by decide) (by decide)) (at' (by decide) (by decide)) (at' (by decide) (by decide))
-      ((at' (x := 7) (by decide) (by decide)).trans (at' (x := 7) (by decide) (by decide)).symm) status
+  have := inside i.toNat l
+  rw [Nat.zero_add, UInt64.ofNat_toNat] at this
+  refine Eq.trans ?_ this
+  have n : positions.length = 12 := rfl
+  have e : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by
+    rw [UInt64.toNat_add, UInt64.toNat_mul]; simp; omega
+  exact read64_same (by omega) fun y _ m => (mem y).trans <| (finals_far y (by omega) _).trans <| (w8.mem y (by omega)).trans (w32.mem y (by omega))
+
+theorem Settled.name : ∀ i ∈ used, acct s arr i = base i := by
+  intro i m
+  simp only [used, List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact h.slot _ (by decide)
+
+theorem Settled.sized : ∀ i ∈ used, Sized room s (acct s arr i) := fun i m => by
+  have all : ∀ i ∈ used, i ∈ sizes.map Prod.fst := by simp [used, sizes]
+  rw [h.name i m]
+  obtain ⟨w, mw, rfl⟩ := List.mem_map.mp (all i m)
+  exact sized_all (l := finals) (sizes := sizes) h.record h.at_ (by decide +kernel) w mw
+
+theorem Settled.status : s.readU8 (base 2 + 88 + Mkt.status) = 2 :=
+  last_byte _ _ _ (h.mem _) (by decide)
+
+theorem Settled.magic : s.readU32 (base 2 + 88) = marketMagic := by
+  have w8 := wrote8 ((place built 0 positions).writeU32 (base 2 + 88) marketMagic) (p := base 2 + 88 + Mkt.status) (v := 2)
+  have b1 : (base 2 + 88 + Mkt.status).toNat = 0x40001005c := rfl
+  have b2 : (base 2 + 88).toNat = 0x400010058 := rfl
+  exact (read32_same (by decide) fun y _ m => (h.mem y).trans <| (finals_far y (by omega) _).trans (w8.mem y (by omega))).trans (readU32_writeU32_same ..)
+
+theorem Settled.owner : s.readU64 (base 2 + 40) = CORE_PROGRAM_0 ∧ s.readU64 (base 2 + 40 + 8) = CORE_PROGRAM_1 ∧
+    s.readU64 (base 2 + 40 + 16) = CORE_PROGRAM_2 ∧ s.readU64 (base 2 + 40 + 24) = CORE_PROGRAM_3 ∧ s.readU64 (base 2 + 80) = marketSize :=
+  ⟨h.at_ (by decide) (by decide), h.at_ (by decide) (by decide), h.at_ (by decide) (by decide), h.at_ (by decide) (by decide),
+    h.at_ (by decide) (by decide)⟩
+
+theorem Settled.dex : s.readU64 (base 2 + 88 + Mkt.dex) = DEX_0 ∧ s.readU64 (base 2 + 88 + Mkt.dex + 8) = DEX_1 ∧
+    s.readU64 (base 2 + 88 + Mkt.dex + 16) = DEX_2 ∧ s.readU64 (base 2 + 88 + Mkt.dex + 24) = DEX_3 :=
+  ⟨h.at_ (by decide) (by decide), h.at_ (by decide) (by decide), h.at_ (by decide) (by decide), h.at_ (by decide) (by decide)⟩
+
+theorem Settled.number : s.readU64 (base 2 + 88 + Mkt.marketId) = s.readU64 (base 0 + 88 + Pool.marketId) :=
+  (h.at_ (x := 7) (by decide) (by decide)).trans (h.at_ (x := 7) (by decide) (by decide)).symm
+
+theorem Settled.two : statusOf (acct s arr Blk.market) (acct s arr Blk.pool + 88) s = 2 := by
+  rw [h.name Blk.pool (by decide), h.name Blk.market (by decide)]
+  obtain ⟨o0, o1, o2, o3, len⟩ := h.owner
+  obtain ⟨d0, d1, d2, d3⟩ := h.dex
+  exact known_two o0 o1 o2 o3 len h.magic d0 d1 d2 d3 h.number h.status
+
+theorem Settled.keys : s.readU64 (base 0 + 8) = poolWord ∧ s.readU64 (base 2 + 8) = 0x2222 ∧ s.readU64 (base 3 + 8) = 0x3333 ∧
+    s.readU64 (base 6 + 8) = 0xffff ∧ s.readU64 (base 8 + 8) = 0xeeee :=
+  ⟨h.at_ (by decide) (by decide), h.at_ (by decide) (by decide), h.at_ (by decide) (by decide), h.at_ (by decide) (by decide),
+    h.at_ (by decide) (by decide)⟩
+
+omit h in
+theorem differ {x y v w : UInt64} (hx : s.readU64 (x + 8) = v) (hy : s.readU64 (y + 8) = w) (n : v ≠ w) :
+    readPubkey s (x + 8) ≠ readPubkey s (y + 8) :=
+  fun e => n (hx.symm.trans ((congrArg (·.w0) e).trans hy))
+
+theorem Settled.distinct (spaced : ∀ i ∈ used, ∀ j ∈ used, Beside room (acct s arr i) (acct s arr j)) : Distinct room s arr := by
+  obtain ⟨k0, k2, k3, k6, k8⟩ := h.keys
+  have n0 := h.name Blk.pool (by decide); have n2 := h.name Blk.market (by decide); have n3 := h.name Blk.portfolio (by decide)
+  have n6 := h.name Blk.feeEscrow (by decide); have n8 := h.name Blk.vault (by decide)
+  refine ⟨spaced, ?_, ?_, ?_⟩
   · intro j m
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl | rfl
@@ -254,9 +279,42 @@ theorem settling_met : Block settling arr ∧ 3104 ≤ settling.stackSp.toNat �
     · rw [show s.readU64 _ = _ from n3, show s.readU64 _ = _ from n2]; exact differ k3 k2 (by decide)
     · rw [show s.readU64 _ = _ from n3, show s.readU64 _ = _ from n6]; exact differ k3 k6 (by decide)
     · rw [show s.readU64 _ = _ from n3, show s.readU64 _ = _ from n8]; exact differ k3 k8 (by decide)
-  · rw [List.map_congr_left name]; decide
-  · rw [n6, fee, at' (q := base 0 + 88 + Pool.treasuryHeld) (x := 50) (by decide) (by decide)]; decide
-  · rw [n6, fee]; unfold treasuryPart; rw [reward, carry]; decide
+
+theorem Settled.amounts : carryAt s arr = 6000 ∧ rewardOf s arr = 1003 ∧ held s (acct s arr Blk.feeEscrow) = 60 ∧
+    s.readU64 (base 0 + 88 + Pool.treasuryHeld) = 50 := by
+  refine ⟨?_, ?_, ?_, h.at_ (by decide) (by decide)⟩
+  · unfold carryAt; rw [h.name Blk.pool (by decide)]; exact h.at_ (by decide) (by decide)
+  · unfold rewardOf; rw [h.name Blk.market (by decide)]; exact h.at_ (by decide) (by decide)
+  · rw [h.name Blk.feeEscrow (by decide)]; exact h.at_ (by decide) (by decide)
+
+end
+
+theorem escrow_far : ∀ i ∈ used, Beside room (base i) (base 13) := by
+  intro i m
+  simp only [used, List.mem_cons, List.not_mem_nil, or_false] at m
+  unfold Beside Aside room
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+
+/-- The premises of `settle_orders` and of what follows from it (`Accepted`, except that the run succeeds, which a `#guard`
+    below evaluates) hold together in `settling`, and so do those about the carry and the fee escrow. -/
+theorem settling_met : Block settling arr ∧ 3104 ≤ settling.stackSp.toNat ∧ acct settling arr Blk.pool = base 0 ∧
+    statusOf (acct settling arr Blk.market) (acct settling arr Blk.pool + 88) settling = 2 ∧
+    (∀ i ∈ used, Sized room settling (acct settling arr i)) ∧ Distinct room settling arr ∧
+    (carryAt settling arr).toNat < 10000 ∧ Account (base 13) ∧ (∀ i ∈ used, Beside room (acct settling arr i) (base 13)) ∧
+    base 13 ∉ used.map (acct settling arr) ∧
+    (settling.readU64 (base 0 + 88 + Pool.treasuryHeld)).toNat ≤ (held settling (acct settling arr Blk.feeEscrow)).toNat ∧
+    (held settling (acct settling arr Blk.feeEscrow)).toNat + (treasuryPart settling arr).toNat < 2 ^ 64 := by
+  have h := settled
+  generalize settling = s at h ⊢
+  have a : arr.toNat = 0x300000000 := rfl
+  obtain ⟨inp, spaced⟩ := laid_out h.sp (by decide) (by simp [positions]) h.slot
+  obtain ⟨carry, reward, fee, treasury⟩ := h.amounts
+  refine ⟨⟨by rw [h.sp, a]; decide, by decide, fun i m => inp.acc i (used_small i m), fun i m j n => inp.apart i j (used_small i m) (used_small j n)⟩,
+    by rw [h.sp]; decide, h.name Blk.pool (by decide), h.two, h.sized, h.distinct fun i m j n => spaced i j (used_small i m) (used_small j n),
+    by rw [carry]; decide, by unfold Account; decide, fun i m => by rw [h.name i m]; exact escrow_far i m, ?_, ?_, ?_⟩
+  · rw [List.map_congr_left h.name]; decide
+  · rw [fee, treasury]; decide
+  · rw [fee]; unfold treasuryPart; rw [reward, carry]; decide
 
 /-! ### The settlement is accepted, and broken ones contradict the conclusions -/
 

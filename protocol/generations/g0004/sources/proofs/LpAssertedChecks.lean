@@ -54,16 +54,72 @@ def says (mask number side raw profit free backing effective : UInt64) : List (U
   [(data, 17 + 256 * mask), (data + 2, number), (data + 10, side), (data + 11, raw), (data + 19, profit), (data + 27, free),
     (data + 35, backing), (data + 43, effective)]
 
-/-- The two accounts, the list and the data `words`. The market has the number 9; its long side has 11 units and 9 contracts. -/
-def world (words : List (UInt64 × UInt64)) : SvmState :=
-  GraduationProofs.put { mem := fun _ => 0, stackSp := 0x800 } ([(arr, pfl), (arr + 8, mkt)] ++
+/-- What is written: the two accounts, the list and the data `words`. The market has the number 9; its long side has 11 units and 9 contracts. -/
+def written (words : List (UInt64 × UInt64)) : List (UInt64 × UInt64) :=
+  [(arr, pfl), (arr + 8, mkt)] ++
     account pfl 5 portfolioSize portfolioMagic.toUInt64 Pfl.dex ++ account mkt 6 marketSize marketMagic.toUInt64 Mkt.dex ++
     [(pfl + 88 + Pfl.capital, 100), (pfl + 88 + Pfl.lockedMm, 20), (mkt + 88 + Mkt.marketId, 9), (mkt + 88 + Mkt.rawLong, 11),
       (mkt + 88 + Mkt.oiLong, 9), (mkt + 88 + Mkt.rawShort, 9), (mkt + 88 + Mkt.oiShort, 9)] ++
-    leg 0 2 8 4 3 1 ++ words)
+    leg 0 2 8 4 3 1 ++ words
+
+def world (words : List (UInt64 × UInt64)) : SvmState := GraduationProofs.put { mem := fun _ => 0, stackSp := 0x800 } (written words)
 
 /-- The same with the position in this market: 7 units long and a gain of 4. -/
 def holding (words : List (UInt64 × UInt64)) : SvmState := world (leg 3 1 9 6 7 4 ++ words)
+
+/-! ### The same state, quicker to read
+
+A kernel that evaluates a run reads every byte through all the words that `world` writes, eight comparisons for each. `quick` holds the
+words as numbers and compares once for each, so that a checker in a browser has the memory for the runs below. -/
+
+/-- The byte at `a`: from the last word of the list that covers it, else `found`. -/
+def seek (a : Nat) : List (Nat × Nat) → UInt8 → UInt8
+  | [], found => found
+  | (p, v) :: rest, found => seek a rest (if p ≤ a ∧ a < p + 8 then UInt8.ofNat (v / 2 ^ (8 * (a - p))) else found)
+
+def numbers (l : List (UInt64 × UInt64)) : List (Nat × Nat) := l.map fun w => (w.1.toNat, w.2.toNat)
+
+theorem word_mem (s : SvmState) {p v : UInt64} (fits : p.toNat + 8 < 2 ^ 64) (a : UInt64) : (s.writeU64 p v).mem a =
+    if p.toNat ≤ a.toNat ∧ a.toNat < p.toNat + 8 then UInt8.ofNat (v.toNat / 2 ^ (8 * (a.toNat - p.toNat))) else s.mem a := by
+  split
+  · rename_i h
+    obtain ⟨k, small, e⟩ : ∃ k, k < 8 ∧ a.toNat = p.toNat + k := ⟨a.toNat - p.toNat, by omega, by omega⟩
+    have at_ : a = p + UInt64.ofNat k := UInt64.toNat_inj.mp (by rw [UInt64.toNat_add, UInt64.toNat_ofNat']; omega)
+    rw [e, Nat.add_sub_cancel_left, at_]
+    rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7) with
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    · simp [SvmState.writeU64, SvmState.writeU32, SvmState.writeU16, SvmState.writeU8, UInt64.add_assoc]
+      try (apply UInt8.toNat_inj.mp; simp; omega)
+  · rename_i h
+    exact (wrote64 s fits).mem a (by omega)
+
+theorem put_seek (l : List (UInt64 × UInt64)) (a : UInt64) (fits : ∀ w ∈ l, w.1.toNat + 8 < 2 ^ 64) :
+    ∀ s : SvmState, (GraduationProofs.put s l).mem a = seek a.toNat (numbers l) (s.mem a) := by
+  induction l with
+  | nil => exact fun _ => rfl
+  | cons w rest ih =>
+    intro s
+    show (GraduationProofs.put (s.writeU64 w.1 w.2) rest).mem a = seek a.toNat (numbers rest) _
+    rw [ih (fun v m => fits v (List.mem_cons_of_mem _ m)), word_mem s (fits w List.mem_cons_self)]
+
+theorem put_rest (l : List (UInt64 × UInt64)) : ∀ s : SvmState, GraduationProofs.put s l = { s with mem := (GraduationProofs.put s l).mem } := by
+  induction l with
+  | nil => exact fun _ => rfl
+  | cons w rest ih => exact fun s => ih (s.writeU64 w.1 w.2)
+
+def quick (l : List (Nat × Nat)) : SvmState := { mem := fun a => seek a.toNat l 0, stackSp := 0x800 }
+
+/-- The two states are the same. -/
+theorem is_quick {words : List (UInt64 × UInt64)} (fits : (numbers (written words)).all (fun w => w.1 + 8 < 2 ^ 64) = true) :
+    world words = quick (numbers (written words)) := by
+  unfold world
+  rw [put_rest (written words)]
+  unfold quick
+  congr 1
+  funext a
+  refine put_seek _ a (fun w m => ?_) _
+  have := List.all_eq_true.mp fits (w.1.toNat, w.2.toNat) (List.mem_map.mpr ⟨w, m, rfl⟩)
+  simpa using this
 
 /-- The code of a run, or nothing if it is accepted. -/
 def code (s : SvmState) : Option UInt64 :=
@@ -78,9 +134,14 @@ theorem accepted {s : SvmState} (h : code s = none) : assertPortfolio pfl mkt da
     rw [q, LpFounded.asserting_same q]
   · exact absurd h (by simp)
 
-theorem asserted : code (holding (says 0xfd 9 1 7 4 100 120 5)) = none := by decide +kernel
+theorem runs {words : List (UInt64 × UInt64)} {c : Option UInt64} (fits : (numbers (written words)).all (fun w => w.1 + 8 < 2 ^ 64) = true)
+    (h : code (quick (numbers (written words))) = c) : code (world words) = c := by rw [is_quick fits, h]
 
-theorem nothing_there : code (world (says 0xff 9 0 0 0 100 120 0)) = none := by decide +kernel
+theorem both {α : Type} {a b : α} {l m : List α} (h : a = b) (t : l = m) : a :: l = b :: m := by rw [h, t]
+
+theorem asserted : code (holding (says 0xfd 9 1 7 4 100 120 5)) = none := runs (by decide) (by decide +kernel)
+
+theorem nothing_there : code (world (says 0xff 9 0 0 0 100 120 0)) = none := runs (by decide) (by decide +kernel)
 
 /-- One value off in turn: side, quantity, something to close, gain above, capital below, gain, capital, backing, contracts. Then
     another number, and a second position in the market. -/
@@ -90,10 +151,23 @@ theorem refused :
       says 0xfd 9 1 7 4 100 120 6, says 0xfd 8 1 7 4 100 120 5, says 0xfd 9 1 7 4 100 120 5 ++ leg 7 1 9 6 7 4].map
         (fun words => code (holding words)) =
     [some errSide, some errSide, some errCloseable, some errProfitAbove, some errCapitalBelow, some errProfit, some errCapital,
-      some errBacking, some errEffective, some errMarketId, some errPortfolio] := by decide +kernel
+      some errBacking, some errEffective, some errMarketId, some errPortfolio] :=
+  both (runs (by decide) (by decide +kernel)) <|
+  both (runs (by decide) (by decide +kernel)) <|
+  both (runs (by decide) (by decide +kernel)) <|
+  both (runs (by decide) (by decide +kernel)) <|
+  both (runs (by decide) (by decide +kernel)) <|
+  both (runs (by decide) (by decide +kernel)) <|
+  both (runs (by decide) (by decide +kernel)) <|
+  both (runs (by decide) (by decide +kernel)) <|
+  both (runs (by decide) (by decide +kernel)) <|
+  both (runs (by decide) (by decide +kernel)) <|
+  both (runs (by decide) (by decide +kernel)) <| rfl
 
 /-- The state of `asserted`, and the two accounts as they are stored. -/
 def asking : SvmState := holding (says 0xfd 9 1 7 4 100 120 5)
+
+theorem asking_quick : asking = quick (numbers (written (leg 3 1 9 6 7 4 ++ says 0xfd 9 1 7 4 100 120 5))) := is_quick (by decide)
 
 def bank : Bank := fun k => if k = nameOf asking arr 0 then image asking (role asking arr 0) else image asking (role asking arr 1)
 
@@ -101,9 +175,9 @@ def bank : Bank := fun k => if k = nameOf asking arr 0 then image asking (role a
 theorem asserting_met :
     Account pfl ∧ assertPortfolio pfl mkt data asking = .ok () asking ∧ Asserting bank bank asking asking arr data := by
   have run := accepted asserted
-  have a0 : role asking arr 0 = pfl := by decide +kernel
-  have a1 : role asking arr 1 = mkt := by decide +kernel
-  have ne : nameOf asking arr 1 ≠ nameOf asking arr 0 := by decide +kernel
+  have a0 : role asking arr 0 = pfl := by rw [asking_quick]; decide +kernel
+  have a1 : role asking arr 1 = mkt := by rw [asking_quick]; decide +kernel
+  have ne : nameOf asking arr 1 ≠ nameOf asking arr 0 := by rw [asking_quick]; decide +kernel
   have loaded : LpHistory.Loaded bank asking arr 2 := fun i l => by
     have c : i = 0 ∨ i = 1 := by
       rcases (by omega : i.toNat = 0 ∨ i.toNat = 1) with q | q
@@ -118,10 +192,10 @@ theorem asserting_met :
 theorem worth_five : ∃ l, PositionOf (bytes asking pfl) (nameOf asking arr 1) 9 l ∧ l.rawBasis = 7 ∧
     Percolator.Core.Audit.Positions.contracts l (Percolator.Rec.Market.readBytes (bytes asking mkt)) = 5 := by
   obtain ⟨-, -, -, l, at_, h⟩ := accepted_holds asserting_met.2.1 asserting_met.1 (shown _ _) (shown _ _)
-  have n : asking.readU64 (data + Said.marketId) = 9 := by decide +kernel
-  have k : readPubkey asking (mkt + 8) = nameOf asking arr 1 := by decide +kernel
+  have n : asking.readU64 (data + Said.marketId) = 9 := by rw [asking_quick]; decide +kernel
+  have k : readPubkey asking (mkt + 8) = nameOf asking arr 1 := by rw [asking_quick]; decide +kernel
   rw [n, k] at at_
-  exact ⟨l, at_, (h.held (by unfold Selected; decide +kernel)).2.trans (by decide +kernel),
-    (h.effective (by unfold Selected; decide +kernel)).trans (by decide +kernel)⟩
+  exact ⟨l, at_, (h.held (by unfold Selected; rw [asking_quick]; decide +kernel)).2.trans (by rw [asking_quick]; decide +kernel),
+    (h.effective (by unfold Selected; rw [asking_quick]; decide +kernel)).trans (by rw [asking_quick]; decide +kernel)⟩
 
 end PerpUpG0004.LpAssertedChecks
