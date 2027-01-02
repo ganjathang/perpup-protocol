@@ -33,4 +33,13 @@ theorem quote_context (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
   have held := (d.sat_record 0 contextSpec rfl rfl rfl rfl (UInt64.le_refl _)).mp (specs _ (List.Mem.head _))
   exact ⟨held.2.2.2.1, held.2.2.2.2.1, held.2.2.2.2.2⟩
 
+/-! ### The byte of an operation -/
+
+/-- The table runs `Init` for the byte 0. What the Wrapper's call has to do with it is `init_matcher_order` in SentOrders.lean. -/
+theorem init_order : (0, CheckedDispatch.exactly 1 initEntry) ∈ rows := by simp [rows]
+
+/-- **The quote.** Every request in Core's form begins with 2, and the table runs `Quote` for that byte. -/
+theorem quote_order (r : MatcherRequest) : r.bytes.head? = some 2 ∧ (2, CheckedDispatch.exactly 3 quoteEntry) ∈ rows :=
+  ⟨rfl, by simp [rows]⟩
+
 end PerpUpG0004.Matcher.Proofs

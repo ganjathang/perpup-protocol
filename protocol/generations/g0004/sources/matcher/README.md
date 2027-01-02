@@ -224,6 +224,7 @@ Neither that check nor these theorems prove the compiled binary.
 | `reduce_always_quoted` | rule | A fill that reduces the pool and does not wait for a look is quoted at any price age and capacity and without an accepted mark, at most `h` from the mark (rounded up to a tick) and what a look of its slot lies on the taker's side. |
 | `init_accepted`, `settings_stay` | call | `Init` needs a fresh, signing account and settings that fit, writes what was sent and names no checked mark; an accepted quote leaves settings and check. |
 | `settings_from_init` | call | After any history of this program, the price program and the Adapter, with any other instructions in between, a context has the pool account, the market, the Adapter and the settings that the data of its `Init` named. |
+| `init_order`, `quote_order` | call | **Which operation a call asks for.** The matcher's table runs `Init` for the byte 0 and `Quote` for the byte 2. Every request in Core's form begins with 2; that the Wrapper's call for a new matcher account runs the same if every call is refused whose data are empty or begin with another byte than 0 is `init_matcher_order` in the [list of this line](../../README.md). |
 | `direct_call_writes_only_context` | call | Whoever calls `Quote`, only the context's data changes and no program is called. |
 | `check_takes_five`, `check_context`, `quote_context` | call | An accepted `CheckMark` has exactly five accounts. Its first account, and that of an accepted quote, belongs to this program, has the length of a context and starts with its mark. |
 

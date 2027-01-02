@@ -80,9 +80,13 @@ theorem Shown.word {x y o : UInt64} {s t : SvmState} (h : Shown x s y t) (l : o.
 /-- The position in the list of `graduate` of the account that the Curve's `handover` gets at position `j`. -/
 def seat (j : UInt64) : UInt64 := given.getD j.toNat 0
 
+/-- The byte of the Curve's `handover`. `handover_order` in SentOrders.lean: the Curve's dispatcher runs it for this byte, and the
+    Wrapper's call runs the same if every call is refused whose data are empty or begin with another one. -/
+def handoverOp : UInt8 := 30
+
 /-- **The Curve's `handover` ran for the call.** `n` and `a` are the Wrapper's states right before and after the call, `list` its
     accounts and `data` its instruction data. The Curve's function was accepted from `x` to `y`, and
-    * the program that ran is account 23, and it got the ten bytes that the Wrapper sends: 30, the version and the bump of the pool;
+    * the program that ran is account 23, and it got the ten bytes that the Wrapper sends: `handoverOp`, the version and the bump of the pool;
     * it found each of the fifteen accounts as it stood in `n`;
     * `a` has the six accounts that it may write as it left them in `y`;
     * it began with its accounts laid out as `handover_conserves` needs them, and their lengths recorded;
@@ -92,7 +96,7 @@ def seat (j : UInt64) : UInt64 := given.getD j.toNat 0
 structure Ran (list data : UInt64) (n a : SvmState) (arr ix id : UInt64) (space : UInt64 → Nat) (x y : SvmState) : Prop where
   run : handover arr ix id x = .ok () y
   program : readPubkey x id = readPubkey n (n.readU64 (list + 8 * 23) + 8)
-  sent : x.readU8 ix = 29 ∧ x.readU64 (ix + 1) = n.readU64 (data + 1) ∧ x.readU8 (ix + 9) = n.readU8 (data + Wrapper.Bump.pool)
+  sent : x.readU8 ix = handoverOp ∧ x.readU64 (ix + 1) = n.readU64 (data + 1) ∧ x.readU8 (ix + 9) = n.readU8 (data + Wrapper.Bump.pool)
   found : ∀ j : UInt64, j.toNat < 15 → Shown (n.readU64 (list + 8 * seat j)) n (nth x arr j) x
   left : ∀ j ∈ 0 :: written, Shown (nth x arr j) y (n.readU64 (list + 8 * seat j)) a
   laid : Paying x arr

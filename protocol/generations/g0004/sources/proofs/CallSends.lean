@@ -2,11 +2,11 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  What each calling function of the Wrapper sends: to which program, and with which first byte of data. The statements hold for
-  every state and every behaviour of the called programs. They are told from the words that the function writes before its call:
-  the instruction names the program and the place of the data, the byte at that place is the order, and nothing written later
-  touches either. Two proofs use this: that no share is minted (`MintProofs`, `LpNoShare`), and that a run calls only the programs
-  whose identity it has checked (`LpTargets`).
+  Which calls each calling function of the Wrapper needs (`Only`): it runs the same, whatever the called programs do, if every call
+  is refused but those to the program meant, with data that are not empty and begin with the byte meant. This is told from the words
+  that the function writes before its call: the instruction names the program, the place of the data and a length that is not zero,
+  the byte at that place is the order, and nothing written later touches any of them. Two proofs use this: that no share is minted
+  (`MintProofs`, `LpNoShare`), and that a run needs only calls of the programs whose identity it has checked (`LpTargets`).
 -/
 import PerpUpG0004.LpSteps
 import PerpUpG0004.Wrapper.LpDispatch
@@ -193,6 +193,9 @@ macro "off" : tactic => `(tactic| (
 
 /-! ### From the block to the call -/
 
+/-- The data of a call have at least one byte, and the first one is `op`. -/
+def First (op : UInt8) : Calls := fun m i => i.dataLen ≠ 0 ∧ m i.dataPtr = op
+
 section
 variable {α : Type} {Q : Calls} {b d key : UInt64} {op : UInt8} {n : Nat} {s0 s : SvmState}
 
@@ -202,9 +205,9 @@ def Open (b : UInt64) (n : Nat) (s0 s : SvmState) : Prop := Held b (Past n) s0 s
 /-- The first byte of the data is written. -/
 def Named (b : UInt64) (n : Nat) (d : UInt64) (op : UInt8) (s0 s : SvmState) : Prop := Held b (Past n) s0 s ∧ s.mem (b + d) = op
 
-/-- The instruction is written: it names the program and the place of the data. -/
+/-- The instruction is written: it names the program and the place of the data, which are not empty. -/
 def Ready (b : UInt64) (n : Nat) (d key : UInt64) (op : UInt8) (s0 s : SvmState) : Prop :=
-  s.readU64 b = key ∧ s.readU64 (b + 24) = b + d ∧ Named b n d op s0 s
+  s.readU64 b = key ∧ s.readU64 (b + 24) = b + d ∧ s.readU64 (b + 32) ≠ 0 ∧ Named b n d op s0 s
 
 theorem before {m : SolanaM α} {f : α → SolanaM Unit} [Silent m] (x : Off b (Past n) m)
     (k : ∀ a t, Open b n s0 t → Only Q (f a) t) : Open b n s0 s → Only Q (m >>= f) s := fun h =>
@@ -235,7 +238,7 @@ theorem behind {m : SolanaM α} {f : α → SolanaM Unit} [Silent m] (x : Off b 
   only_bind ((quiet _ _).only _) fun a t e => k a t ⟨fun i l => (x.keeps _ _ _ e i (.inl l)).trans (h.1 i l),
     (x.keeps _ _ _ e d (.inr rfl)).trans h.2⟩
 
-theorem written {p list m len : UInt64} {f : Unit → SolanaM Unit} (l : 40 ≤ d.toNat) (l' : d.toNat < n)
+theorem written {p list m len : UInt64} {f : Unit → SolanaM Unit} (l : 40 ≤ d.toNat) (l' : d.toNat < n) (some : len ≠ 0)
     (k : ∀ a t, Ready b n d p op s0 t → Only Q (f a) t) : Named b n d op s0 s → Only Q (CPI.writeInstruction b p list m (b + d) len >>= f) s :=
   fun h => only_bind ((quiet _ _).only _) fun a t e => by
     have w := d.toNat_lt
@@ -248,13 +251,14 @@ theorem written {p list m len : UInt64} {f : Unit → SolanaM Unit} (l : 40 ≤ 
       refine .bind (off64 rfl (by decide) (far (by decide))) fun _ => .bind (off64 rfl (by decide) (far (by decide))) fun _ =>
         .bind (off64 rfl (by decide) (far (by decide))) fun _ => .bind (off64 rfl (by decide) (far (by decide))) fun _ =>
         off64 rfl (by decide) (far (by decide))
-    refine k a t ⟨?_, ?_, fun i j => (keep.keeps _ _ _ e i (.inl j)).trans (h.1 i j), (keep.keeps _ _ _ e d (.inr rfl)).trans h.2⟩ <;> steps [CPI.writeInstruction] at e <;> subst e
+    refine k a t ⟨?_, ?_, ?_, fun i j => (keep.keeps _ _ _ e i (.inl j)).trans (h.1 i j), (keep.keeps _ _ _ e d (.inr rfl)).trans h.2⟩ <;> steps [CPI.writeInstruction] at e <;> subst e
     · have other {r : SvmState} {o v : UInt64} (z : 8 ≤ o.toNat) (z' : o.toNat ≤ 32) : (r.writeU64 (b + o) v).readU64 b = r.readU64 b := by
         have q := get_other (b := b) (i := 0) (r := r) (v := v) (o := o) (by simpa using z) (by omega)
         rwa [UInt64.add_zero] at q
       rw [other (by decide) (by decide), other (by decide) (by decide), other (by decide) (by decide), other (by decide) (by decide),
         SvmState.readU64_writeU64_same]
     · rw [get_other (by decide) (by decide), SvmState.readU64_writeU64_same]
+    · rw [SvmState.readU64_writeU64_same]; exact some
 
 theorem after {m : SolanaM α} {f : α → SolanaM Unit} [Silent m] (x : Off b (Words n d) m)
     (k : ∀ a t, Ready b n d key op s0 t → Only Q (f a) t) : Ready b n d key op s0 s → Only Q (m >>= f) s := fun h =>
@@ -263,16 +267,17 @@ theorem after {m : SolanaM α} {f : α → SolanaM Unit} [Silent m] (x : Off b (
       rw [UInt64.add_assoc]; exact x.keeps _ _ _ e _ (.inr (by rw [UInt64.toNat_add]; omega))
     have w0 := word 0 (by decide)
     rw [UInt64.add_zero] at w0
-    exact k a t ⟨w0.trans h.1, (word 24 (by decide)).trans h.2.1, fun i j => (x.keeps _ _ _ e i (.inl (.inl j))).trans (h.2.2.1 i j),
-      (x.keeps _ _ _ e d (.inl (.inr rfl))).trans h.2.2.2⟩
+    exact k a t ⟨w0.trans h.1, (word 24 (by decide)).trans h.2.1, (word 32 (by decide)).symm ▸ h.2.2.1,
+      fun i j => (x.keeps _ _ _ e i (.inl (.inl j))).trans (h.2.2.2.1 i j), (x.keeps _ _ _ e d (.inl (.inr rfl))).trans h.2.2.2.2⟩
 
-/-- **The call names the program that the instruction was written for, and its data begin with the byte written.** -/
+/-- **The call runs the same if every call outside `Q` is refused**, where `Q` has every call that names the program of the
+    instruction and has data that are not empty and begin with the byte written. -/
 theorem called {infos c seeds k : UInt64} (to : ∀ m i, (∀ x, Past n x → m (b + x) = s0.mem (b + x)) → i.progKeyPtr = key →
-    m i.dataPtr = op → Q m i) : Ready b n d key op s0 s →
+    First op m i → Q m i) : Ready b n d key op s0 s →
     Only Q (sysInvokeSignedC b infos c seeds k >>= fun rc => SolanaM.require (rc == 0) rc) s := fun h =>
-  only_bind (only_call (to _ _ h.2.2.1 h.1 (by
+  only_bind (only_call (to _ _ h.2.2.2.1 h.1 ⟨h.2.2.1, by
     change s.mem (s.readU64 (b + 24)) = op
-    rw [h.2.1]; exact h.2.2.2))) fun _ _ _ => (quiet _ _).only _
+    rw [h.2.1]; exact h.2.2.2.2⟩)) fun _ _ _ => (quiet _ _).only _
 
 /-- `m` has the bytes of `s` above the stack in use, if the stack has room for the `n` bytes of the block. -/
 def Above (n : Nat) (s : SvmState) (m : UInt64 → UInt8) : Prop :=
@@ -293,9 +298,9 @@ theorem taken {n : UInt64} {f : UInt64 → SolanaM Unit} (al : (n + 7) &&& 0xFFF
 theorem keyed {k : Nat} {r : SvmState} {arr j : UInt64} {f : UInt64 → SolanaM Unit}
     (up : ∀ m : UInt64 → UInt8, (∀ x, Past n x → m (b + x) = s0.mem (b + x)) → Above k r m)
     (to : ∀ (u m : UInt64 → UInt8) (i : CpiInvocation), Above k r u → Above k r m → i.progKeyPtr = memReadU64 u (arr + 8 * j) + 8 →
-      m i.dataPtr = op → Q m i)
+      First op m i → Q m i)
     (g : ∀ t key, (∀ (m : UInt64 → UInt8) (i : CpiInvocation), (∀ x, Past n x → m (b + x) = s0.mem (b + x)) → i.progKeyPtr = key →
-      m i.dataPtr = op → Q m i) → Named b n d op s0 t → Only Q (f key) t) :
+      First op m i → Q m i) → Named b n d op s0 t → Only Q (f key) t) :
     Named b n d op s0 s → Only Q (keyAt arr j >>= f) s := fun h =>
   only_bind ((quiet _ _).only _) fun a t e => by
     obtain ⟨v, u, h1, h2⟩ := bind_ok.mp e
@@ -320,7 +325,7 @@ macro "walk " d:term:max : tactic => `(tactic| repeat (first
   | ((with_reducible refine named64 (d := $d) rfl ?_ ?_ ?_ ?_); place; decide; decide; intro _ _)
   | ((with_reducible refine named32 (d := $d) rfl ?_ ?_ ?_ ?_); place; decide; decide; intro _ _)
   | ((with_reducible refine before ?_ ?_); (· off); intro _ _)
-  | ((with_reducible refine written (d := $d) ?_ ?_ ?_); decide; decide; intro _ _)
+  | ((with_reducible refine written (d := $d) ?_ ?_ ?_ ?_); decide; decide; decide; intro _ _)
   | ((with_reducible refine behind ?_ ?_); (· off); intro _ _)
   | ((with_reducible refine after ?_ ?_); (· off); intro _ _)
   | ((with_reducible refine after Off.listed ?_); intro _ _)))
@@ -331,11 +336,11 @@ variable {Q : Calls} {s : SvmState}
 /-- What a call to the program at position `j` of the list `arr` is told from. -/
 abbrev Sends (Q : Calls) (s : SvmState) (n : Nat) (arr j : UInt64) (op : UInt8) : Prop :=
   ∀ (u m : UInt64 → UInt8) (i : CpiInvocation), Above n s u → Above n s m → i.progKeyPtr = memReadU64 u (arr + 8 * j) + 8 →
-    m i.dataPtr = op → Q m i
+    First op m i → Q m i
 
 /-- The same for a program that the function is given. -/
 abbrev SendsTo (Q : Calls) (s : SvmState) (n : Nat) (program : UInt64) (op : UInt8) : Prop :=
-  ∀ (m : UInt64 → UInt8) (i : CpiInvocation), Above n s m → i.progKeyPtr = program + 8 → m i.dataPtr = op → Q m i
+  ∀ (m : UInt64 → UInt8) (i : CpiInvocation), Above n s m → i.progKeyPtr = program + 8 → First op m i → Q m i
 
 theorem handover_sends {ctx arr : UInt64} (to : Sends Q s 1320 arr 23 30) : Only Q (callHandover ctx arr) s := by
   unfold callHandover poolSigner poolSeeds

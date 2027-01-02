@@ -3,13 +3,18 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   An accepted run for `graduate_joined`. The Wrapper's `graduate` starts a market from bytes, and its call of the Curve is
-  answered by the Curve's own `handover`: the stand-in `answer` lays the fifteen accounts of the call out as the loader would,
-  runs the Lean function on them and hands back the six accounts that it may write. The `#guard` lines evaluate, for a curve
-  without pot and pool part and for one with both, that all parts of the run are accepted (`Cut`), every premise of the theorem, `Ran` included, and its conclusions: tests by evaluation, not
-  proofs. The other called programs, among them the Token program that the Curve calls, are simple stand-ins (`acts`, `pays`).
+  answered by the Curve's own program: the stand-in `answer` takes accounts and data from the call as the Wrapper made it, lets the
+  loader of the runtime model lay them out, runs the Curve from its entry point, which reads the first byte, and hands back the six
+  accounts that it may write. The `#guard` lines evaluate, for a curve without pot and pool part and for one with both, that all
+  parts of the run are accepted (`Cut`), every premise of the theorem, `Ran` included, and its conclusions: tests by evaluation, not
+  proofs. With another first byte the Curve refuses the same call. The other called programs, among them the Token program that the
+  Curve calls, are simple stand-ins (`acts`, `pays`). The records are chosen for the sums, not written by the programs: the curve's buffer
+  is larger than the Curve itself lets it grow.
 -/
 import PerpUpG0004.HandoverJoined
+import PerpUpG0004.LoaderExample
 import PerpUpG0004.LpFoundedChecks
+import PerpUpG0004.Curve.Program
 
 set_option autoImplicit false
 
@@ -18,7 +23,9 @@ namespace PerpUpG0004.HandoverJoinedChecks
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0004.Wrapper PerpUpG0004.LpHistoryChecks PerpUpG0004.LpFoundedChecks
 open PerpUpG0004.EntryProofs (toChecked toCall begun paying)
 open PerpUpG0004.GraduationMoney (afterHandover)
-open PerpUpG0004.HandoverJoined (seat)
+open PerpUpG0004.HandoverJoined (handoverOp seat)
+open PerpUpG0004.Loader (Instr)
+open PerpUpG0003.Steps (bind_ok require_ok)
 open PerpUpG0004.HandoverMoney (written)
 open PerpUpG0004.CurveChecks (Words arr data prog base word putKey putWords account holding tokenProgram quoteMint
   programId mintKey derived register configAddress)
@@ -39,28 +46,48 @@ def pays (m : UInt64 → UInt8) (inv : CpiInvocation) : List (UInt64 × UInt64) 
   else [set (at' 0) ((1 : UInt64) ||| (key 0 <<< 32)), set (at' 0 + 4) (key 0), set (at' 0 + 12) (key 1), set (at' 0 + 20) (key 2),
     set (at' 0 + 28) (key 3)]
 
-def curveId : List UInt8 := [curveProgram.1, curveProgram.2.1, curveProgram.2.2.1, curveProgram.2.2.2].flatMap CurveChecks.leBytes
-
 def now : UInt64 := 1700000000
 
-/-- The state in which the Curve begins: its accounts are those at the places `from_` of the memory `m`, each with the signer flag
-    beside it, and its instruction data is `sent`. -/
-def entering (m : UInt64 → UInt8) (from_ : List (UInt64 × UInt8)) (sent : List UInt8) : SvmState :=
-  let low : SvmState := { mem := fun a => if data ≤ a then sent.getD (a - data).toNat 0 else 0, 
-                          cpiHandler := adding pays, slot := 1001, unixTimestamp := now }
-  let s := { lay (from_.map fun p => ({ mem := m }, p.1)) (putKey low prog curveProgram) with callerProgramId := curveId }
-  (from_.zipIdx.foldl (fun s (p, i) => s.writeU8 (base (UInt64.ofNat i) + 1) p.2) s)
+def keyIn (m : UInt64 → UInt8) (p : UInt64) : Pubkey := ⟨word m p, word m (p + 8), word m (p + 16), word m (p + 24)⟩
 
-/-- The runtime around the Curve's own `handover`: an accepted run hands back owner, length and data of the accounts that the call
-    names as writable. -/
+/-- The places of the accounts of a call in the caller's memory, each with the flags that the call gives it: writable, signer. -/
+def places (m : UInt64 → UInt8) (inv : CpiInvocation) : List (UInt64 × Bool × Bool) :=
+  (List.range inv.metasLen.toNat).map fun i =>
+    let q := inv.metasPtr + 16 * UInt64.ofNat i
+    (word m q - 8, m (q + 8) != 0, m (q + 9) != 0)
+
+/-- **The call as an instruction for the called program**: program, flags and data as the call `inv` names them in the memory `m`,
+    and the accounts with what they hold in the memory `held`. -/
+def served (m held : UInt64 → UInt8) (inv : CpiInvocation) : Instr where
+  chain := Loader.Example.chainOf ((places m inv).map fun p => {
+    key := keyIn held (p.1 + 8), owner := keyIn held (p.1 + 40), lamports := word held (p.1 + 72)
+    data := (bytes ({ mem := held }, p.1)).extract 88 (88 + (word held (p.1 + 80)).toNat) }) 1001 now
+  metas := (places m inv).map fun p => ⟨keyIn held (p.1 + 8), p.2.1⟩
+  signers := ((places m inv).filter fun p => p.2.2).map fun p => keyIn held (p.1 + 8)
+  data := ⟨((List.range inv.dataLen.toNat).map fun i => m (inv.dataPtr + UInt64.ofNat i)).toArray⟩
+  program := keyIn m inv.progKeyPtr
+  answers := adding pays
+
+/-- `s`, with the accounts, the data and the program's id of the instruction and the top of the stack read once (`calm_is`). -/
+def calm (x : Instr) (s : SvmState) : SvmState :=
+  ((x.dataAt, 64) :: (x.programAt, 32) :: (0x2fffffe00, 512) :: (List.range x.metas.length).map fun i =>
+    (x.slot i, 88 + min (x.account i).data.size 656)).foldl (fun s (p, n) => once s p n) s
+
+theorem calm_is (x : Instr) (s : SvmState) : calm x s = s := by
+  have all (l : List (UInt64 × Nat)) : ∀ s : SvmState, l.foldl (fun s (p, n) => once s p n) s = s := by
+    induction l with
+    | nil => exact fun _ => rfl
+    | cons w l ih => exact fun s => (ih _).trans (once_is s w.1 w.2)
+  exact all _ s
+
+/-- The runtime around the Curve's program: an accepted run from its entry point hands back owner, length and data of the accounts
+    that the call names as writable. -/
 def answer (m : UInt64 → UInt8) (inv : CpiInvocation) : UInt64 × (UInt64 → UInt8) :=
-  let metas := (List.range inv.metasLen.toNat).map fun i => inv.metasPtr + 16 * UInt64.ofNat i
-  let places := metas.map fun q => (word m q - 8, m (q + 9))
-  match Curve.handover arr data prog (entering m places ((List.range 10).map fun i => m (inv.dataPtr + UInt64.ofNat i))) with
+  let x := served m m inv
+  match Curve.entrypoint ACC_MEM_LO (calm x x.state) with
   | .err e _ => (e, m)
   | .ok _ y =>
-    let back := ((metas.zip places).zipIdx.filter fun w => m (w.1.1 + 8) != 0).map fun w =>
-      (w.1.2.1, bytes (y, base (UInt64.ofNat w.2)))
+    let back := ((places m inv).zipIdx.filter fun w => w.1.2.1).map fun w => (w.1.1, bytes (y, x.slot w.2))
     (0, fun a => match back.find? fun (p, b) => p ≤ a && (a - p).toNat < b.size with
       | some (p, b) => let i := (a - p).toNat
         if 40 ≤ i ∧ i < 72 ∨ 80 ≤ i then b[i]! else m a
@@ -136,6 +163,50 @@ def still (s : SvmState) : SvmState := match rest s with | .ok _ t => t | .err _
 
 theorem still_is (s : SvmState) : still s = s := by rw [still, rest_is]; rfl
 
+/-! ### The Curve's entry point, up to its `handover` -/
+
+/-- The steps of the entry point before `handover`, for the byte `handoverOp`, with the list, the data and the id for it. -/
+def beforeHandover (raw : UInt64) : SolanaM (UInt64 × UInt64 × UInt64) := do
+  let (n, a0, ix, program) ← Input.parseIxOnly raw
+  SolanaM.require (ix.len >= 1) Curve.errMalformed
+  let input ← stackAlloc 40
+  let arr ← stackAlloc 128
+  storeU64 input 0 n
+  storeU64 input 8 a0
+  storeU64 input 16 ix.ptr
+  storeU64 input 24 ix.len
+  storeU64 input 32 program
+  let op ← loadU8 ix.ptr 0
+  SolanaM.require (op == handoverOp) Curve.errMalformed
+  Curve.withAccounts input arr 15 10 Curve.noAlias
+  let data ← loadU64 input 16
+  let program ← loadU64 input 32
+  pure (arr, data, program)
+
+theorem along {α β γ : Type} {m : SolanaM α} {f : α → SolanaM β} {g : α → SolanaM γ} {s : SvmState} {b : β} {c : γ} {e w : SvmState}
+    (h : (m >>= f) s = .ok b e) (k : ∀ a t, f a t = .ok b e → g a t = .ok c w) : (m >>= g) s = .ok c w := by
+  obtain ⟨a, t, h1, h2⟩ := bind_ok.mp h
+  exact bind_ok.mpr ⟨a, t, h1, k a t h2⟩
+
+/-- **These steps and an accepted `handover` are an accepted run of the Curve's entry point.** -/
+theorem beforeHandover_runs {raw list ix id : UInt64} {s x y : SvmState} (h : beforeHandover raw s = .ok (list, ix, id) x)
+    (run : Curve.handover list ix id x = .ok () y) : Curve.entrypoint raw s = .ok () y := by
+  unfold beforeHandover at h
+  unfold Curve.entrypoint
+  refine along h ?_
+  rintro ⟨n, a0, i, p⟩ _ h
+  refine along h fun _ _ h => along h fun input _ h => along h fun arr _ h => along h fun _ _ h => along h fun _ _ h =>
+    along h fun _ _ h => along h fun _ _ h => along h fun _ _ h => along h fun op t h => ?_
+  obtain ⟨_, _, h1, h⟩ := bind_ok.mp h
+  obtain ⟨c, e⟩ := require_ok.mp h1
+  rw [e] at h
+  rw [show op = handoverOp from eq_of_beq c]
+  show Curve.runHandover input arr t = _
+  unfold Curve.runHandover
+  refine along h fun _ _ h => along h fun _ _ h => along h fun _ _ h => ?_
+  cases h
+  exact run
+
 /-! ### The premises and the statement, evaluated -/
 
 /-- The four words of a key at `p`. -/
@@ -149,7 +220,7 @@ def shown (x : UInt64) (s : SvmState) (y : UInt64) (t : SvmState) : Bool :=
 
 /-- The first `n` accounts of the list are laid out in ascending order with room behind each, below them the list and the stack,
     and their lengths are recorded: what `Input`, the distinct entries, `Spaced` and `Recorded` ask. -/
-def ordered (s : SvmState) (n : Nat) (stack : Nat) : Bool :=
+def ordered (s : SvmState) (arr : UInt64) (n : Nat) (stack : Nat) : Bool :=
   let at' (i : Nat) := s.readU64 (arr + 8 * UInt64.ofNat i)
   stack ≤ s.stackSp.toNat && s.stackSp.toNat < ACC_MEM_LO.toNat && s.stackSp ≤ arr && arr.toNat + 8 * n ≤ ACC_MEM_LO.toNat &&
     (List.range n).all fun i => ACC_MEM_LO ≤ at' i && (at' i).toNat < 2 ^ 62 &&
@@ -163,21 +234,39 @@ def parties (s : SvmState) : Bool :=
   paying.all (key 11 != key ·) && [(8 : UInt64), 9, 19, 25, 26].all (key 24 != key ·) && begun.all (key 9 != key ·) &&
     [(25 : UInt64), 26].all (fun j => Curve.tokenSize ≤ s.readU64 (at' j + 80)) && Curve.mintSize ≤ s.readU64 (at' 9 + 80)
 
-/-- `Ran` for the call between `n` and `a`: the Curve's function, run once more from what stands in `n`, ends in `y`. -/
+/-- `Ran` for the call between `n` and `a`. The Curve's program, run once more from the loader's state of the call that the Wrapper
+    made, with the accounts as they stand in `n`, comes to its `handover` in `x` (`beforeHandover_runs`) and ends in `y`. -/
 def ran (n a : SvmState) : Bool :=
-  let place (j : UInt64) := n.readU64 (arr + 8 * seat j)
-  let ten := 29 :: ((List.range 8).map fun i => n.mem (data + 1 + UInt64.ofNat i)) ++ [n.readU8 (data + Bump.pool)]
-  let x := still (entering n.mem ((List.range 15).map fun j => (place (UInt64.ofNat j), if j == 3 then 1 else 0)) ten)
-  match Curve.handover arr data prog x with
+  match a.cpiTrace.getLast? with
+  | none => false
+  | some inv =>
+  let call := served a.mem n.mem inv
+  match beforeHandover ACC_MEM_LO (calm call call.state) with
+  | .err _ _ => false
+  | .ok (list, ix, id) x =>
+  let x := calm call x
+  match Curve.handover list ix id x with
   | .err _ _ => false
   | .ok _ y =>
-    let y := still y
-    let at' (j : UInt64) := x.readU64 (arr + 8 * j)
-    fourth x prog == fourth n (n.readU64 (arr + 8 * 23) + 8) &&
-      (x.readU8 data == 29 && x.readU64 (data + 1) == n.readU64 (data + 1) && x.readU8 (data + 9) == n.readU8 (data + Bump.pool)) &&
+    let y := calm call y
+    let place (j : UInt64) := n.readU64 (arr + 8 * seat j)
+    let at' (j : UInt64) := x.readU64 (list + 8 * j)
+    fourth x id == fourth n (n.readU64 (arr + 8 * 23) + 8) &&
+      (x.readU8 ix == handoverOp && x.readU64 (ix + 1) == n.readU64 (data + 1) && x.readU8 (ix + 9) == n.readU8 (data + Bump.pool)) &&
       (List.range 15).all (fun j => shown (place (UInt64.ofNat j)) n (at' (UInt64.ofNat j)) x) &&
-      (0 :: written).all (fun j => shown (at' j) y (place j) a) && ordered x 15 101000 &&
+      (0 :: written).all (fun j => shown (at' j) y (place j) a) && ordered x list 15 101000 &&
       written.all fun j => y.readU64 (at' j + 80) == x.readU64 (at' j + 80)
+
+/-- The Curve refuses the same call if its data begin with another byte. -/
+def refuses (n a : SvmState) (other : UInt8) : Bool :=
+  match a.cpiTrace.getLast? with
+  | none => false
+  | some inv =>
+  let call := served a.mem n.mem inv
+  let call := { call with data := call.data.set! 0 other }
+  match Curve.entrypoint ACC_MEM_LO (calm call call.state) with
+  | .err _ _ => true
+  | .ok _ _ => false
 
 /-- What `graduate_joined` says, for a curve with a reserve of 1,000 units of the quote coin whose buffer, pot and pool part are
     together `fees`, of which `more` joins the capital. -/
@@ -214,7 +303,7 @@ def joins (fees more : Nat) (s : SvmState) : Bool :=
   let a := still a
   match afterHandover arr ctx values clock c a with
   | .err _ _ => false
-  | .ok _ t => ordered s 29 120000 && parties s && ran n a && told fees more s a (still t)
+  | .ok _ t => ordered s arr 29 120000 && parties s && ran n a && refuses n a (handoverOp - 1) && told fees more s a (still t)
 
 #guard joins 60000000 0 (still (entry ready))
 #guard joins 115000000 40000000 (still (entry withPot))

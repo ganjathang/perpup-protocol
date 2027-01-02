@@ -43,8 +43,8 @@ macro "no_mint" " [" ds:ident,* "]" : tactic =>
   `(tactic| (unfold $[$ds]*; repeat' (first | infer_instance | refine @bind_noMint _ _ _ _ ?_ (fun _ => ?_) | split | dsimp only)))
 
 /-- A call whose data begin with another byte is no mint. -/
-theorem other {op : UInt8} (o : op ≠ 7 ∧ op ≠ 14 ∧ op ≠ 255) {m : UInt64 → UInt8} {i : CpiInvocation} (d : m i.dataPtr = op) : NotMint m i :=
-  fun ⟨_, z⟩ => z.elim (fun e => o.1 (d.symm.trans e)) fun z => z.elim (fun e => o.2.1 (d.symm.trans e)) fun e => o.2.2 (d.symm.trans e)
+theorem other {op : UInt8} (o : op ≠ 7 ∧ op ≠ 14 ∧ op ≠ 255) {m : UInt64 → UInt8} {i : CpiInvocation} (d : First op m i) : NotMint m i :=
+  fun ⟨_, z⟩ => z.elim (fun e => o.1 (d.2.symm.trans e)) fun z => z.elim (fun e => o.2.1 (d.2.symm.trans e)) fun e => o.2.2 (d.2.symm.trans e)
 
 /-! ### What each function sends begins with another byte
 

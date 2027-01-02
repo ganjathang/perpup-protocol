@@ -165,9 +165,10 @@ theorem refresh_spares {u : Unit} (h : refreshIfStale arr s = .ok u t) (inp : In
 
 /-! ### Its call -/
 
-/-- **`RefreshIfStale` calls at most the program at account 3, with data that begin with 1.** -/
+/-- **`RefreshIfStale` runs the same if every call is refused** except those of the program at account 3 with data that are not
+    empty and begin with 1. -/
 theorem refresh_calls {Q : Calls} (inp : Input s arr 5) (stack : 1000 ≤ s.stackSp.toNat)
-    (to : ∀ m i, i.progKeyPtr = role s arr 3 + 8 → m i.dataPtr = 1 → Q m i) : Only Q (refreshIfStale arr) s := by
+    (to : ∀ m i, i.progKeyPtr = role s arr 3 + 8 → CallSends.First 1 m i → Q m i) : Only Q (refreshIfStale arr) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   rw [refresh_split]
   refine only_bind ((quiet _ _).only _) fun x z h1 => ?_
