@@ -183,6 +183,7 @@ measured() {
     MarketUseChecks) echo '2100 120' ;;
     CurveChecks) echo '1600 55' ;;
     PriceReached) echo '5000 35' ;;
+    TransferAccepts) echo '2600 70' ;;
     *.so) echo '3000 30' ;; # the other certifications and the faulty programs
     *) echo '1600 5' ;;
   esac
@@ -300,8 +301,10 @@ for module in LpModel LpDecision LpPots LpLoss LpRuns LpEmptied LpSteps LpAccoun
   LpLeavingChecks LpRefreshedChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks MarketClosingChecks \
   LpAssertedChecks LoaderWrapperJoined LpResolved LoaderWrapperUses CurvePlace CurveOnce \
   CurveTerms CurveTermsChecks VerifierReads VerifierTerms LoaderGraduated LoaderWrapperTaken \
-  VerifierAccounts LoaderStarts WrapperNamed WrapperBounds CurveKeeps CurveEndKeeps CurveSigned CurveFair \
-  LoaderExample HandoverJoinedChecks SentOrders; do prove "$module"; done
+  VerifierAccounts LoaderStarts WrapperNamed WrapperBounds TokenTakes CheckGoes TransferAccepts RequestGoes CancelGoes \
+  CancelAccepts LoaderCancelled RecordGoes UserPays AddressGoes RedeemChecks RequestAccepts LoaderAsked CurveKeeps CurveEndKeeps \
+  CurveSigned CurvePays CurveBurns CurveRecordGoes CurveGoes LoaderCurveGoes CurveSellGoes CurveSells LoaderCurveSells CurveFair \
+  LoaderExample LoaderAskedExample LoaderCurveExample HandoverJoinedChecks SentOrders; do prove "$module"; done
 prove LpNoShare
 # The pool price program and the proofs about it. Its keys are Mainnet's and no identity of it is frozen.
 run mkdir -p "$programs/PerpUpG0004/Price"

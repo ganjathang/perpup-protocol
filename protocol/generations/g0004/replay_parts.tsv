@@ -4,12 +4,13 @@
 # of one file go to different parts. replay_names.py refuses a claimed name that is in no part or in two.
 curve	orders	CurveOnce CurvePhase CurveHandlers CurveChecks CurveModel CurveRecord CurveTermsChecks LoaderCurve LoaderCurveJoined LoaderFinalized FinalizeChecked HandoverChecked
 curve	handover	HandoverJoined HandoverMoney CurveTerms CurvePlace
-curve	accepted	CurveSigned CurveFair
+curve	accepted	CurveSigned LoaderCurveSells LoaderCurveGoes CurveFair LoaderCurveExample
 wrapper	starts	MarketUse MarketUseChecks
 wrapper	history	LpHistory LpHistoryQuiet LpHistoryChecks LpLeaving LpLeavingChecks LpFounded LpFoundedChecks LpRedeemPass LpRedeemChecks LpDeposited LpDepositChecks LpAsked LpRequestSteps LpRequestChecks LpCancelled LpPassing LpKeys LpPoolBlock LpEmptied
 wrapper	names	LpNamed LpRefreshed WrapperNamed WrapperBounds
-wrapper	calls	SentOrders
 wrapper	closing	MarketClosing MarketClosingChecks LoaderChecks LpTokens
 wrapper	graduation	GraduationProofs GraduationMoney GraduationSpec EntryProofs ReservationProofs LoaderGraduated Wrapper.graduate_from_loader Wrapper.reserve_market_from_loader Wrapper.refresh_from_loader
 wrapper	shares	LoaderWrapperUses LoaderWrapper LoaderWrapperJoined LoaderWrapperServed LoaderInput LoaderEntry LoaderEmptied EmptiedProofs LpNoShare LpPayouts LpPayees LpPayeesChecks LpDepositValue LpRequested LpWithdrawals LpReserve LpRedeemValue LpTaken LpFeesMet LpFeeCalls LpFeesSettled LpResolved LpModel LpLoss LpPots LpRuns LpExecuteSteps LpCreated LpAsserted MintProofs LayoutProof
+wrapper	calls	SentOrders
+wrapper	accepted	TransferAccepts CancelAccepts LoaderCancelled RequestAccepts LoaderAsked LoaderAskedExample
 wrapper	runs	LpAssertedChecks LpFeeChecks MarketClosingChecks.funded_met CallFrame

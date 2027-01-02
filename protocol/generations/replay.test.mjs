@@ -105,8 +105,8 @@ test('the list of g0004 has theorems of every program and refuses a name without
   assert.equal(whole.status, 0, whole.stderr);
   const rows = whole.stdout.trim().split('\n').map(row => row.split('\t'));
   assert.deepEqual(rows.map(([program]) => program), ['matcher', 'price', 'register', 'curve-accepted', 'curve-handover', 'curve-orders',
-    'wrapper-calls', 'wrapper-closing', 'wrapper-graduation', 'wrapper-history', 'wrapper-names', 'wrapper-runs', 'wrapper-shares', 'wrapper-starts',
-    'verifier', 'verifier-steps']);
+    'wrapper-accepted', 'wrapper-calls', 'wrapper-closing', 'wrapper-graduation', 'wrapper-history', 'wrapper-names', 'wrapper-runs', 'wrapper-shares',
+    'wrapper-starts', 'verifier', 'verifier-steps']);
   for (const [, modules, theorems] of rows) assert.ok(modules && theorems);
 
   const generations = join(root, 'generations'), line = join(generations, 'g0004');
