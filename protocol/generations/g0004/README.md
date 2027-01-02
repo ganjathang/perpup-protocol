@@ -64,7 +64,14 @@ on and checks them again with Lean's own kernel and with nanoda, a second implem
 the tables of theorems in this file and in those of the [matcher](sources/matcher/README.md) and the
 [price program](sources/price/README.md); `replay_names.py` reads them there and refuses a name that no proof file declares. The Curve
 and the Wrapper are exported in parts, which `replay_parts.tsv` lists, so that a browser has the memory to check each part;
-the script refuses parts that do not hold every claimed name exactly once. nanoda
+the script refuses parts that do not hold every claimed name exactly once.
+
+**The statements in full.** `sources/proofs/Statements.lean` and `sources/matcher/proofs/MatcherStatements.lean` write main
+statements out in full and close each with its theorem, so a theorem that says less stops the build. `replay_names.py` puts them
+into the exports of their theorems. `proof_definitions.tsv` holds a hash of every definition of the proofs that they use. A
+changed one stops the build: read what it says now, then take over the lines that the build writes.
+
+**The second kernel.** nanoda
 is pinned at `7aa17cf` in [replay.sh](../replay.sh), because the version that comes with Lean 4.36.0 runs out of stack on some of
 these proofs. Put that clean `nanoda_lib` checkout at `../g0004-build/nanoda`.
 
@@ -604,10 +611,18 @@ evaluate concrete runs with stand-ins for the called programs: tests, not proofs
 The statements about the program hold whatever the called programs do, unless a row names a premise about them. "Accepted run"
 is a condition where a row says so.
 
+**Requests and receipts of the model**
+
+| Statement | About | What it says |
+| --- | --- | --- |
+| `escrows_cover` | model | after every sequence of steps from the start, the escrows cover all pending deposits, pending redemptions, receipts and fees |
+| `receipt_collectible` | model | in every state that meets the whole invariant of the model (`Inv`), of which that property is one part, the owner can collect a receipt, in every phase, for exactly what is owed; the receipt is gone afterwards |
+
 **A redemption while the market runs**
 
 | Statement | About | What it says |
 | --- | --- | --- |
+| `full_redemption` | model | if the quote of the redemption at the mark covers the whole request, all its shares are burned and the payment is their whole part of the equity at the worse of mark and look, less the exit fee. It does not say that the execution goes through |
 | `paid_from_free` | program, `executePriced` | accepted redemption that pays: the payment is at most the pool's capital, and after it the equity still covers the initial margin and the reserve, each on its own. The reserve is the word that the program computed; the next rows say what it covers |
 | `reserve_left` | program, `executePriced` | accepted redemption that pays, with the figures read after Core's refresh and the fee settlement: **the equity that it leaves is at least the reserve.** While anything is open in an active market, that covers four times the larger open side and two and a half times the ceiling per side, both at the market's mark, for all amounts, and 1.025642 USDC. It also covers 3.33 times the value of the pool's own position as the program computes it. That a later close finds enough money in the pool is tested in some states, not proved |
 | `open_reserve_carries` | model | what stays while anything is open is at least the initial margin, Core's least margin included, of any position up to the larger open side, together with the fee for taking it, at every leverage and trading fee of an offer. For a side that was not cut, and before any later loss of the pool |
@@ -1476,6 +1491,7 @@ order of steps it shows, among others:
 
 | Theorem | Statement |
 | --- | --- |
+| `opens`, `th7_holders_can_empty_the_curve` | From an open curve, and from a full one ten minutes after it froze, at most one step leads to an open curve in which everybody holds what they held. From there the holders of all shares can sell them all, one after the other, if for each there is a signer who may burn them (`MayBurn`); the curve then is as at its opening, and takes purchases unless a later epoch of the coin has overtaken it |
 | `th33_fee_escrow_covers_the_counters`, `th33_no_step_makes_or_loses_money` | The fee escrow holds at least its five counters. A purchase, sale, reopening, reset and handover change escrow and counters by the same amount |
 | `fair_no_pot_no_entry`, `fair_equal_money_equal_shares`, `fair_issued_within_reserve`, `fair_fees_in_capital_within_rate`, `kind_never_changes` | A fair launch has no pot and no entry; equal net amounts buy equal shares; at most 200 shares are issued for each base unit of the reserve; at the start the fees add at most the curve fee rate of the target to the capital, which bounds what reaches the capital and not the part of the pool before it; no step changes the kind |
 | `fair_money_comes_back` | In every reachable open or frozen state of a fair launch with valid terms, 200 `n` shares, as many as the net amount `n` buys, are worth exactly `n` of the reserve, and at least `n` if they are all shares. It says what a sale is worth, not who bought the shares or that one is paid |

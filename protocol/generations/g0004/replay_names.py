@@ -8,6 +8,9 @@ what the READMEs say is proved and what is replayed cannot drift apart. Prints o
 modules and its names, separated by tabs, the lists by spaces. A program that replay_parts.tsv names is exported in parts, so
 that a browser has the memory to check each of them. The parts hold the claimed names, each once and none left out.
 
+The two files of statements write main theorems out in full. Each of these closes with a theorem that a table lists, and goes to
+the export of that theorem.
+
 Usage: replay_names.py <folder of the line>"""
 import collections
 from pathlib import Path
@@ -121,6 +124,36 @@ def divided(found, parts):
     return done
 
 
+RESTATED = re.compile(r"^theorem (\S+)(?:(?!^(?:theorem|end)\b).)*?:=\n  (PerpUpG0004\.\S+)", re.M | re.S)
+STATEMENTS = {"PerpUpG0004.Statements": "proofs/Statements.lean", "MatcherStatements": "matcher/proofs/MatcherStatements.lean"}
+
+
+def restated(sources):
+    """The theorems of the files of statements: the module, the full name and the theorem that each closes with."""
+    found = []
+    for module, name in STATEMENTS.items():
+        code = code_of((sources / name).read_text())
+        space, pairs = re.search(r"^namespace (\S+)", code, re.M)[1], RESTATED.findall(code)
+        if len(pairs) != len(re.findall(r"^theorem ", code, re.M)):
+            raise SystemExit(f"{name}: a theorem does not close with a named one of this line")
+        found += [(module, f"{space}.{own}", closed) for own, closed in pairs]
+    return found
+
+
+def joined(found, answers):
+    """The exports with every restated theorem beside the one that it closes with."""
+    wrong = []
+    for module, name, theorem in answers:
+        homes = [export for export, claims in found.items() if any(theorem == claim for _, claim in claims)]
+        if not homes:
+            wrong.append(f"{name}: no README table lists {theorem}")
+        for export in homes[:1]:
+            found[export].add((module, name))
+    if wrong:
+        raise SystemExit("\n".join(wrong))
+    return found
+
+
 def collect(line):
     sources = line / "sources"
     files = {folder: sorted((sources / folder).glob("proofs/*.lean")) for folder in ("matcher", "price", "register", "curve", ".")}
@@ -143,7 +176,7 @@ def collect(line):
     missing += [f"no theorem of the {program}" for program in PROGRAMS if program not in found]
     if missing:
         raise SystemExit("\n".join(missing))
-    found = divided(found, parts_of((line / "replay_parts.tsv").read_text()))
+    found = joined(divided(found, parts_of((line / "replay_parts.tsv").read_text())), restated(sources))
     return [(export, *(sorted(set(column)) for column in zip(*found[export]))) for export in sorted(found, key=order)]
 
 

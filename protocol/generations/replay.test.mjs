@@ -105,8 +105,8 @@ test('the list of g0004 has theorems of every program and refuses a name without
   assert.equal(whole.status, 0, whole.stderr);
   const rows = whole.stdout.trim().split('\n').map(row => row.split('\t'));
   assert.deepEqual(rows.map(([program]) => program), ['matcher', 'price', 'register', 'curve-accepted', 'curve-handover', 'curve-orders',
-    'wrapper-accepted', 'wrapper-calls', 'wrapper-closing', 'wrapper-graduation', 'wrapper-history', 'wrapper-names', 'wrapper-runs', 'wrapper-shares',
-    'wrapper-starts', 'verifier', 'verifier-steps']);
+    'wrapper-accepted', 'wrapper-calls', 'wrapper-closing', 'wrapper-graduation', 'wrapper-history', 'wrapper-names', 'wrapper-runs',
+    'wrapper-shares', 'wrapper-starts', 'verifier', 'verifier-steps']);
   for (const [, modules, theorems] of rows) assert.ok(modules && theorems);
 
   const generations = join(root, 'generations'), line = join(generations, 'g0004');
@@ -120,6 +120,29 @@ test('the list of g0004 has theorems of every program and refuses a name without
   assert.match(missing.stderr, /no proof file declares init_binds_all/);
   writeFileSync(readme, text.replace('| Statement | Premises', '| Claim | Premises'));
   assert.match(names(line).stderr, /no table of theorems/);
+});
+
+test('a statement written out in full closes with a theorem of a table', () => {
+  const generations = join(root, 'statements'), line = join(generations, 'g0004');
+  for (const part of ['g0004/README.md', 'g0004/replay_names.py', 'g0004/replay_parts.tsv', 'g0004/sources', 'g0003/sources/tools']) {
+    cpSync(join(here, part), join(generations, part), { recursive: true });
+  }
+  const whole = names(line);
+  assert.equal(whole.status, 0, whole.stderr);
+  for (const name of ['PerpUpG0004.Statements.sale_pays_minimum', 'PerpUpG0004.Matcher.Statements.five_reasons_to_refuse']) {
+    assert.ok(whole.stdout.split(/\s/).includes(name), name);
+  }
+  const refused = (file, from, to, reason) => {
+    const path = join(line, file), text = readFileSync(path, 'utf8');
+    assert.ok(text.includes(from), from);
+    writeFileSync(path, text.replace(from, to));
+    const done = names(line);
+    writeFileSync(path, text);
+    assert.equal(done.status, 1, String(reason));
+    assert.match(done.stderr, reason);
+  };
+  refused('sources/proofs/Statements.lean', 'PerpUpG0004.CurvePlace.open_place h', 'by exact open_place h', /does not close with a named one/);
+  refused('README.md', '| `opens`, ', '| ', /no README table lists PerpUpG0004.CurveModel.opens/);
 });
 
 test('the parts of a program hold its claimed names, each once', () => {

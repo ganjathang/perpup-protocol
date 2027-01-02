@@ -334,9 +334,28 @@ copy_beside() (
 )
 job beside "$programs_path" "${copies%$'\x1f'}" '' "${needed# }" '' copy_beside "${beside[@]}"
 module_job "$matcher_path" "$matcher/proofs" "$stage/matcher" MatcherLooks
+module_job "$matcher_path" "$matcher/proofs" "$stage/matcher" MatcherStatements
 
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls
+# The main statements written out in full, with a hash of every definition of the proofs that these statements use.
+prove Statements
+# definitions <LEAN_PATH> <module>: compares its lines of proof_definitions.tsv with what Lean writes now
+definitions() {
+  local lines="$stage/$2.definitions"
+  LEAN_PATH="$1" lean --run "$interface/Definitions.lean" "$2" >"$lines" || exit 1
+  if ! diff <(grep "^$2"$'\t' "$here/proof_definitions.tsv") "$lines" >&2; then
+    cp "$lines" "$work/$2.definitions"
+    echo "proof_definitions.tsv: a definition under the statements of $2 changed, see $work/$2.definitions" >&2
+    exit 1
+  fi
+}
+definitions_job() {
+  job "$2.definitions" "$1" "$stage/$2.definitions" "$interface/Definitions.lean" "$2" "$here/proof_definitions.tsv" \
+    definitions "$1" "$2"
+}
+definitions_job "$programs_path" PerpUpG0004.Statements
+definitions_job "$matcher_path" MatcherStatements
 
 # Programs with one place changed, Wrappers, Curves, the Matcher and the price program, that the harness expects to be
 # refused or caught. Each copies the sources of its program, which are complete by then, and compiles the changed ones
@@ -411,7 +430,7 @@ written_job "$matcher_path" "$matcher" QuoteVectors.lean quotes.json \
 check_inventory "$here/sources" "$programs/PerpUpG0004"
 
 if (( ! dry )); then
-  export -f compile fault_build written copy_beside
+  export -f compile fault_build written copy_beside definitions
   export here interface fixtures programs stage upstream svm work lean_path program_list matcher
   export PERPUP_STAGE="$stage" PERPUP_BASH="$BASH"
   PERPUP_LEAN_LIB="$(lean --print-libdir)"
