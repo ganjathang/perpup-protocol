@@ -190,13 +190,14 @@ theorem fitting_is_quoted_whole (p : Pool) (a : Ask) (f : SettingsFit p) (v : Va
 
 /-- **A fill that reduces the pool is quoted unless it waits for a look**: at any price age, without a check of the mark,
 at any capacity and any `maxOi`, for the asked quantity up to what the pool holds, at most the half-spread from the mark
-(rounded up to a tick) and, with a look of its slot, what that look lies on the taker's side. That it is quoted does not
+(rounded up to a tick) and, with a look of its slot, what that look lies on the taker's side. At an old price it is
+quoted exactly at the mark. That it is quoted does not
 say that Core executes it. -/
 theorem reduce_always_quoted (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) (red : Reduces a)
     (now : ¬ Waits a) :
     ∃ r, (quote p a).eval = .ok r ∧ r.qty.toNat = min a.qty.toNat a.makerContracts.toNat ∧
       (r.price.toNat - a.mark.toNat) + (a.mark.toNat - r.price.toNat)
-        ≤ Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 + againstN a := by
+        ≤ Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 + againstN a ∧ (a.oldPrice ≠ 0 → r.price = a.mark) := by
   have room : roomN p a = a.makerContracts.toNat := by unfold roomN; rw [ite_eq_left red]
   have held := red.1
   rcases quote_cases p a f v with ⟨no, _, _⟩ | ⟨no, _⟩ | ⟨waits, _⟩ | ⟨_, _, empty, _⟩ | ⟨_, _, _, cut, _⟩ |
@@ -206,7 +207,7 @@ theorem reduce_always_quoted (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid
   · exact absurd waits now
   · omega
   · exact absurd red cut.1
-  refine ⟨r, h, by rw [q]; unfold sizeN; rw [room], ?_⟩
+  refine ⟨r, h, by rw [q]; unfold sizeN; rw [room], ?_, (mark_or_better p a f v.gap r h).2.2.2⟩
   have far : distanceN p a ≤ Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 + againstN a := by
     unfold distanceN
     split
@@ -247,13 +248,13 @@ theorem unlooked_refused (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) 
   · exact absurd waits no
   · exact absurd waits no
 
-/-- **Without a recent look the mark is the price**: a fill that reduces the pool, where no look is recorded or the last
-one is older, is quoted at most the half-spread from the mark. -/
+/-- **Without a recent look** a fill that reduces the pool is quoted at most the half-spread from the mark (rounded up to a
+tick), and at an old price exactly at the mark. No look is recorded, or the last one is older. -/
 theorem silent_pays_mark (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) (red : Reduces a)
     (none_ : a.lookNow = 0) (old : a.lookRecent = 0) :
     ∃ r, (quote p a).eval = .ok r ∧ r.qty.toNat = min a.qty.toNat a.makerContracts.toNat ∧
       (r.price.toNat - a.mark.toNat) + (a.mark.toNat - r.price.toNat)
-        ≤ Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 := by
+        ≤ Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 ∧ (a.oldPrice ≠ 0 → r.price = a.mark) := by
   have none : againstN a = 0 := by unfold againstN awayN; rw [ite_eq_left none_]
   have := reduce_always_quoted p a f v red (fun w => w.2.2.2 old)
   rwa [none, Nat.add_zero] at this
