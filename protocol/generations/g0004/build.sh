@@ -282,7 +282,7 @@ for module in Loader{Input,Entry,Wrapper,Verifier,Emptied,Resolved,Listed,Regist
 stage_proofs "$programs/PerpUpG0004" "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean
 for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied,Operator,Resolved,Proposed,Governed} Curve{Model,Record,Handlers,Checks}; do prove "$module"; done
 for module in HandoverMoney HandoverJoined LoaderRegisterJoined LoaderRegisterChecked CurvePhase LoaderCurveJoined \
-  FinalizeChecked LoaderFinalized; do prove "$module"; done
+  FinalizeChecked HandoverChecked LoaderFinalized; do prove "$module"; done
 
 # The pool accounting. Its model compares with the released Feed's rule and with the decision table.
 lp_table() { node "$proofs/table.mjs" >"$programs/PerpUpG0004/Wrapper/LpTable.lean"; }
@@ -300,7 +300,7 @@ for module in LpModel LpDecision LpPots LpLoss LpRuns LpEmptied LpSteps LpAccoun
   LpLeavingChecks LpRefreshedChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks MarketClosingChecks \
   LpAssertedChecks LoaderWrapperJoined LpResolved LoaderWrapperUses CurvePlace CurveOnce \
   CurveTerms CurveTermsChecks VerifierReads VerifierTerms LoaderGraduated LoaderWrapperTaken \
-  VerifierAccounts LoaderStarts WrapperNamed WrapperBounds \
+  VerifierAccounts LoaderStarts WrapperNamed WrapperBounds CurveKeeps CurveEndKeeps CurveSigned CurveFair \
   LoaderExample HandoverJoinedChecks SentOrders; do prove "$module"; done
 prove LpNoShare
 # The pool price program and the proofs about it. Its keys are Mainnet's and no identity of it is frozen.

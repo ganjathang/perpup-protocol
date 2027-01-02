@@ -203,10 +203,23 @@ theorem copy_wrote {dst src n : UInt64} (fits : dst.toNat + 256 < 2 ^ 64) : ∀ 
       exact in8 (by omega) (by omega)
     · rw [(pure_ok.mp h).2]; exact ⟨fun _ _ => rfl, rfl, rfl⟩
 
-/-- The data up to the leverage lie in the block; the leverage, the price account and the tail of bumps follow. -/
+theorem read16_same {s t : SvmState} {p : UInt64} (k : p.toNat + 2 ≤ 2 ^ 64)
+    (h : ∀ a : UInt64, p.toNat ≤ a.toNat → a.toNat < p.toNat + 2 → t.mem a = s.mem a) : t.readU16 p = s.readU16 p := by
+  have e : (p + 1).toNat = p.toNat + 1 := plus (show p.toNat + 1 < _ by omega)
+  simp only [SvmState.readU16, h p (by omega) (by omega), h (p + 1) (by omega) (by omega)]
+
+/-- A copied address is written where it is copied to, and nowhere else. -/
+theorem copy_there {dst src : UInt64} {u : Unit} {s t : SvmState} (h : pubkeyCopy dst src s = .ok u t) (fits : dst.toNat + 32 < 2 ^ 64) :
+    Wrote dst.toNat 32 s t :=
+  CallFrame.copy_wrote (p := dst) (o := 0) (by rw [UInt64.add_zero]; exact h) (by decide) fits
+
+/-- The data up to the leverage lie in the block; the leverage, the price account and the tail of bumps follow. The trading fee and
+    the target stand there by then as the record has them. -/
 theorem data_cut {arr data out : UInt64} {u : Unit} {s t : SvmState} (h : Curve.graduationData arr data out s = .ok u t)
     (room : out.toNat + 1000 ≤ (s.readU64 (arr + 8 * 0)).toNat) (top : (s.readU64 (arr + 8 * 0)).toNat + 1000 < 2 ^ 64) :
-    ∃ y : SvmState, Wrote out.toNat 527 s y ∧ (do
+    ∃ y : SvmState, Wrote out.toNat 527 s y ∧
+      y.readU16 (out + Dat.tradingFeeBps) = s.readU16 (s.readU64 (arr + 8 * 0) + 88 + Curve.Crv.tradingFeeBps) ∧
+      y.readU64 (out + Dat.target) = s.readU64 (s.readU64 (arr + 8 * 0) + 88 + Curve.Crv.target) ∧ (do
       storeU8 out 238 (← loadU8 (s.readU64 (arr + 8 * 0) + 88) Curve.Crv.leverage)
       pubkeyCopy (out + 239) (s.readU64 (arr + 8 * 0) + 88 + Curve.Crv.priceKey)
       Curve.copyBytes (out + 271) (data + 18) 0 (← loadU8 data 17).toUInt64 : SolanaM Unit) y = .ok u t := by
@@ -267,37 +280,73 @@ theorem data_cut {arr data out : UInt64} {u : Unit} {s t : SvmState} (h : Curve.
   obtain ⟨_, y14, k14, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
   obtain rfl := Reads.same _ _ _ k14
+  have record {o : UInt64} (l : o.toNat ≤ 800) : (s.readU64 (arr + 8 * 0) + 88 + o).toNat = (s.readU64 (arr + 8 * 0)).toNat + 88 + o.toNat := by
+    have e : (s.readU64 (arr + 8 * 0) + 88).toNat = (s.readU64 (arr + 8 * 0)).toNat + 88 := plus (show (s.readU64 (arr + 8 * 0)).toNat + 88 < _ by omega)
+    rw [plus (by omega), e]
+  have at_ (o : UInt64) (l : o.toNat ≤ 527) : (out + o).toNat = out.toNat + o.toNat := plus (by omega)
+  have n125 : (125 : UInt64).toNat = 125 := rfl
+  have n157 : (157 : UInt64).toNat = 157 := rfl
+  have n189 : (189 : UInt64).toNat = 189 := rfl
+  have n221 : (221 : UInt64).toNat = 221 := rfl
+  have n229 : (229 : UInt64).toNat = 229 := rfl
+  have n230 : (230 : UInt64).toNat = 230 := rfl
   obtain ⟨_, y15, k15, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
+  have fee : y15.readU16 (out + Dat.tradingFeeBps) = s.readU16 (s.readU64 (arr + 8 * 0) + 88 + Curve.Crv.tradingFeeBps) := by
+    rw [GraduationMoney.store16_ok.mp k15]
+    refine (readU16_writeU16_same ..).trans ((load16_ok.mp k14).1.trans (read16_same ?_ fun x l r => w.mem x (.inr ?_)))
+    · have := record (o := Curve.Crv.tradingFeeBps) (by decide)
+      have : Curve.Crv.tradingFeeBps.toNat = 216 := rfl
+      omega
+    · have := record (o := Curve.Crv.tradingFeeBps) (by decide)
+      omega
   have w := w.also (u := y15) (by rw [GraduationMoney.store16_ok.mp k15]; exact w16 (by decide))
   obtain ⟨_, y16, k16, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
   have w := w.also (key_part 125 (by decide) (by decide) k16)
+  have a125 := at_ 125 (by decide)
+  have v : Wrote (out.toNat + 125) 113 y15 y16 := (copy_there k16 (by omega)).wide (by omega) (by omega)
   obtain ⟨_, y17, k17, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
   have w := w.also (key_part 157 (by decide) (by decide) k17)
+  have a157 := at_ 157 (by decide)
+  have v := v.also ((copy_there k17 (by omega)).wide (by omega) (by omega))
   obtain ⟨_, y18, k18, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
   have w := w.also (key_part 189 (by decide) (by decide) k18)
+  have a189 := at_ 189 (by decide)
+  have v := v.also ((copy_there k18 (by omega)).wide (by omega) (by omega))
   obtain ⟨_, y19, k19, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
   obtain rfl := Reads.same _ _ _ k19
   obtain ⟨_, y20, k20, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
+  have a221 := at_ 221 (by decide)
+  have v := v.also (u := y20) (by rw [store64_ok.mp k20]; exact (wrote64 _ (by omega)).wide (by omega) (by omega))
   have w := w.also (u := y20) (by rw [store64_ok.mp k20]; exact w64 (by decide))
   obtain ⟨_, y21, k21, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
   obtain rfl := Reads.same _ _ _ k21
   obtain ⟨_, y22, k22, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
+  have a229 := at_ 229 (by decide)
+  have v := v.also (u := y22) (by rw [store8_ok.mp k22]; exact (wrote8 _).wide (by omega) (by omega))
   have w := w.also (u := y22) (by rw [store8_ok.mp k22]; exact w8 (by decide))
   obtain ⟨_, y23, k23, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
   obtain rfl := Reads.same _ _ _ k23
   obtain ⟨_, y24, k24, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
+  have a230 := at_ 230 (by decide)
+  have v := v.also (u := y24) (by rw [store64_ok.mp k24]; exact (wrote64 _ (by omega)).wide (by omega) (by omega))
+  have target : y24.readU64 (out + Dat.target) = s.readU64 (s.readU64 (arr + 8 * 0) + 88 + Curve.Crv.target) := by
+    rw [store64_ok.mp k24]
+    have := record (o := Curve.Crv.target) (by decide)
+    have : Curve.Crv.target.toNat = 176 := rfl
+    exact (SvmState.readU64_writeU64_same ..).trans ((load64_ok.mp k23).1.trans (w.r64 (.inr (by omega)) (by omega)))
   have w := w.also (u := y24) (by rw [store64_ok.mp k24]; exact w64 (by decide))
-  exact ⟨_, w, h⟩
+  have a123 : (out + Dat.tradingFeeBps).toNat = out.toNat + 123 := at_ 123 (by decide)
+  exact ⟨_, w, (read16_same (by omega) fun x _ r => v.mem x (.inl (by omega))).trans fee, target, h⟩
 
 /-- **The data for the Verifier have the record's leverage and price account.** `out` is the block of the instruction data below the
     curve account, which is account 0. -/
@@ -308,7 +357,7 @@ theorem data_terms {arr data out : UInt64} {u : Unit} {s t : SvmState} (h : Curv
       readPubkey t (out + Dat.priceKey) = readPubkey s (c + Curve.Crv.priceKey) := by
   intro c
   have ec : c.toNat = (s.readU64 (arr + 8 * 0)).toNat + 88 := plus (show (s.readU64 (arr + 8 * 0)).toNat + 88 < _ by omega)
-  obtain ⟨y, w, g⟩ := data_cut h room top
+  obtain ⟨y, w, -, -, g⟩ := data_cut h room top
   clear h
   have h : (do
       storeU8 out 238 (← loadU8 c Curve.Crv.leverage)
@@ -351,5 +400,38 @@ theorem data_terms {arr data out : UInt64} {u : Unit} {s t : SvmState} (h : Curv
     exact w.mem _ (by omega)
   · refine (key_same (by omega) fun x l r => tail.mem x (by omega)).trans (key.trans ?_)
     exact key_same (by omega) fun x l r => w1.mem x (by omega)
+
+/-- **They have the record's trading fee and target too**, which the Verifier compares with the market and with the depth that a
+    trade of the opener needs. The same premises as for `data_terms`. -/
+theorem data_fee_target {arr data out : UInt64} {u : Unit} {s t : SvmState} (h : Curve.graduationData arr data out s = .ok u t)
+    (room : out.toNat + 1000 ≤ (s.readU64 (arr + 8 * 0)).toNat) (top : (s.readU64 (arr + 8 * 0)).toNat + 1000 < 2 ^ 64) :
+    let c := s.readU64 (arr + 8 * 0) + 88
+    t.readU16 (out + Dat.tradingFeeBps) = s.readU16 (c + Curve.Crv.tradingFeeBps) ∧
+      t.readU64 (out + Dat.target) = s.readU64 (c + Curve.Crv.target) := by
+  intro c
+  obtain ⟨y, -, fee, target, g⟩ := data_cut h room top
+  clear h
+  have at_ (o : UInt64) (l : o.toNat ≤ 527) : (out + o).toNat = out.toNat + o.toNat := plus (by omega)
+  have a123 : (out + Dat.tradingFeeBps).toNat = out.toNat + 123 := at_ 123 (by decide)
+  have a230 : (out + Dat.target).toNat = out.toNat + 230 := at_ 230 (by decide)
+  have a238 : (out + 238).toNat = out.toNat + 238 := at_ 238 (by decide)
+  have a239 : (out + 239).toNat = out.toNat + 239 := at_ 239 (by decide)
+  have a271 : (out + 271).toNat = out.toNat + 271 := at_ 271 (by decide)
+  obtain ⟨b, z, hb, h⟩ := bind_ok.mp g
+  clear g
+  obtain ⟨-, rfl⟩ := load8_ok.mp hb
+  obtain ⟨_, z1, h1, g⟩ := bind_ok.mp h
+  clear h
+  have v : Wrote (out.toNat + 238) 289 z z1 := by
+    rw [store8_ok.mp h1]
+    exact (wrote8 _).wide (by omega) (by omega)
+  obtain ⟨_, z2, h2, h⟩ := bind_ok.mp g
+  clear g
+  have v := v.also ((copy_there h2 (by omega)).wide (by omega) (by omega))
+  obtain ⟨n, z3, h3, g⟩ := bind_ok.mp h
+  clear h
+  obtain rfl := Reads.same _ _ _ h3
+  have v := v.also ((copy_wrote (by omega) _ _ _ _ _ rfl g).wide (by omega) (by omega))
+  exact ⟨(read16_same (by omega) fun x _ r => v.mem x (.inl (by omega))).trans fee, (v.r64 (.inl (by omega)) (by omega)).trans target⟩
 
 end PerpUpG0004.VerifierTerms

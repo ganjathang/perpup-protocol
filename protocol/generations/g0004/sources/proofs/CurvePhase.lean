@@ -447,14 +447,12 @@ theorem sweep_writes {j : UInt64} (m : j ∈ sweepWrites) : j ∈ swept := by
   simp only [sweepWrites, swept, List.mem_cons, List.not_mem_nil, or_false] at m ⊢
   rcases m with rfl | rfl | rfl <;> decide
 
-/-- **An accepted sweep leaves the phase of the curve as it is, and there is none during a handover.** The accounts are beside each
-    other and have their recorded lengths, and the curve's key is none of those of the accounts that the calls may write. This
-    holds in every phase, also where a graduated curve's empty escrows are closed. -/
-theorem sweep_phase {big : UInt64 → Nat} {arr program : UInt64} {u : Unit} {s t : SvmState} (inp : Input s arr 7)
-    (room : 4096 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (spaced : Spaced big s arr 7) (lens : Lengths big s arr 7)
-    (keys : KeyApart s arr 0 swept) (h : sweep arr program s = .ok u t) :
+/-- An accepted sweep outside a handover makes calls that may write four accounts only, and then commits its counters. -/
+theorem sweep_guarded {arr program : UInt64} {u : Unit} {s t : SvmState} (inp : Input s arr 7)
+    (room : 4096 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (h : sweep arr program s = .ok u t) :
     let c := s.readU64 (arr + 8 * 0) + 88
-    s.readU8 (c + Crv.phase) ≠ phaseHandover ∧ t.readU8 (c + Crv.phase) = s.readU8 (c + Crv.phase) := by
+    s.readU8 (c + Crv.phase) ≠ phaseHandover ∧
+      ∃ y plan, Guard (Slots s arr 7) (At s arr swept) 2240 s y ∧ commitSweep c plan y = .ok u t := by
   intro c
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have a0 := inp.acc 0 (by decide)
@@ -554,6 +552,23 @@ theorem sweep_phase {big : UInt64 → Nat} {arr program : UInt64} {u : Unit} {s 
     rcases k7 with ⟨_, _, k⟩ | rfl
     · exact step g6 (by decide) (.inr rfl) k
     · exact g6.more (by decide)
+  exact ⟨y7, plan, g7, h26⟩
+
+/-- **An accepted sweep leaves the phase of the curve as it is, and there is none during a handover.** The accounts are beside each
+    other and have their recorded lengths, and the curve's key is none of those of the accounts that the calls may write. This
+    holds in every phase, also where a graduated curve's empty escrows are closed. -/
+theorem sweep_phase {big : UInt64 → Nat} {arr program : UInt64} {u : Unit} {s t : SvmState} (inp : Input s arr 7)
+    (room : 4096 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (spaced : Spaced big s arr 7) (lens : Lengths big s arr 7)
+    (keys : KeyApart s arr 0 swept) (h : sweep arr program s = .ok u t) :
+    let c := s.readU64 (arr + 8 * 0) + 88
+    s.readU8 (c + Crv.phase) ≠ phaseHandover ∧ t.readU8 (c + Crv.phase) = s.readU8 (c + Crv.phase) := by
+  intro c
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have a0 := inp.acc 0 (by decide)
+  have l0 := a0.1
+  have p8 : (c + Crv.phase).toNat = (s.readU64 (arr + 8 * 0)).toNat + 88 + 8 := record_at a0 (by decide)
+  obtain ⟨no, y7, plan, g7, h26⟩ := sweep_guarded inp room top h
+  refine ⟨no, ?_⟩
   have kept := g7.spares big _ a0 (fun y m => (housed_slots inp spaced lens).beside y _ m ⟨0, by decide, rfl⟩) (housed_slots inp spaced lens)
     (by rintro _ ⟨j, m, rfl⟩; exact keys j m)
   exact (committed_phase a0 h26).trans (kept (c + Crv.phase) (by unfold Inside; omega))

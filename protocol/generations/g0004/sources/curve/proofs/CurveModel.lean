@@ -1865,4 +1865,23 @@ theorem fair_issued_within_reserve {target feeBps : Nat} (hv : ValidTerms target
   unfold issued
   omega
 
+/-- **The money comes back, in the calculation.** In every reachable open or frozen state of a fair launch with valid terms the sale
+    of `200 n` shares, as many as the net amount `n` buys, is worth exactly `n` of the reserve, or at least `n` if they are all shares. It
+    does not speak of who bought them or of a payment. -/
+theorem fair_money_comes_back {target feeBps : Nat} (hv : ValidTerms target feeBps) {s : State} (h : Reachable target feeBps s)
+    (hk : s.fair = true) (hp : s.phase = .opened ∨ s.phase = .frozen) (n : Nat) :
+    n ≤ saleOut s (fairShares * n) ∧ (fairShares * n ≠ s.supply → saleOut s (fairShares * n) = n) := by
+  have hw := (inv_reachable hv h).price hp
+  have h1 := hw.issued hk
+  have h2 := hw.total
+  have even : fairShares * n / fairShares = n := Nat.mul_div_cancel_left n (by decide)
+  unfold saleOut
+  by_cases z : fairShares * n = s.supply
+  · rw [ite_eq_left z]
+    refine ⟨?_, fun q => absurd z q⟩
+    unfold fairShares at *
+    omega
+  · rw [ite_eq_right z, ite_eq_left hk, even]
+    exact ⟨Nat.le_refl _, fun _ => rfl⟩
+
 end PerpUpG0004.CurveModel

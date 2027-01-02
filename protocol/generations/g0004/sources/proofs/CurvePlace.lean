@@ -723,4 +723,46 @@ theorem opens_once {arr data program arr' data' program' : UInt64} {n n' : Nat} 
   rw [one, epoch, made'.one made] at p'
   exact ⟨p'.one p, empty⟩
 
+/-! ### Another kind, another address -/
+
+/-- Offers of different kinds have different texts, whatever the other terms are: the kind is the last byte. -/
+theorem kind_text {coin coin' price price' : Pubkey} {target target' : UInt64} {fee fee' trading trading' : UInt16}
+    {leverage leverage' kind kind' : UInt8} (other : kind ≠ kind') :
+    offerText coin target fee trading leverage price kind ≠ offerText coin' target' fee' trading' leverage' price' kind' := fun q => by
+  have last {c : Pubkey} {t : UInt64} {f g : UInt16} {l k : UInt8} {p : Pubkey} : (offerText c t f g l p k).getLast? = some k := by
+    have e : offerText c t f g l p k =
+        (u64ToLeBytes offerDomain ++ (pubkeyToBytes c ++ (u64ToLeBytes t ++ (half f ++ (half g ++ (l :: pubkeyToBytes p)))))) ++ [k] := by
+      simp only [offerText, List.append_assoc, List.cons_append]
+    rw [e, List.getLast?_concat]
+  have e := congrArg List.getLast? q
+  rw [last, last] at e
+  exact other (Option.some.inj e)
+
+/-- The offer's text that the data at `data` name, for the coin and the terms of an opening. -/
+def textAt (s : SvmState) (data : UInt64) : List UInt8 :=
+  offerText (readPubkey s (data + 1)) (s.readU64 (data + 59)) (s.readU16 (data + 67)) (s.readU16 (data + 69)) (s.readU8 (data + 71))
+    (readPubkey s (data + 72)) (s.readU8 (data + 104))
+
+/-- **A curve of another kind stands at another address.** Two accepted runs of `openCurve` of one program whose data name
+    different kinds were given different accounts, whatever else their data say. Two things are assumed of SHA-256, each for the
+    two openings in question only: their two texts do not share a digest (`digest`), and the seeds of their two digests no
+    address (`apart`). -/
+theorem kind_apart {arr data program arr' data' program' : UInt64} {n n' : Nat} {u u' : Unit} {s t s' t' : SvmState}
+    (first : openCurve arr data program s = .ok u t) (i : Input s arr n) (big : 11 < n) (room : 1000 ≤ s.stackSp.toNat)
+    (nd : Near s data) (ng : Near s program) (second : openCurve arr' data' program' s' = .ok u' t') (i' : Input s' arr' n')
+    (big' : 11 < n') (room' : 1000 ≤ s'.stackSp.toNat) (nd' : Near s' data') (ng' : Near s' program')
+    (one : readPubkey s' program' = readPubkey s program) (other : s'.readU8 (data' + 104) ≠ s.readU8 (data + 104))
+    (digest : Sha256.hash (textAt s' data') = Sha256.hash (textAt s data) → textAt s' data' = textAt s data)
+    (apart : ∀ offer offer' : Pubkey, pubkeyToBytes offer = Sha256.hash (textAt s data) →
+      pubkeyToBytes offer' = Sha256.hash (textAt s' data') →
+      MarketUse.Apart (readPubkey s program) (seeds curveTag offer' (s'.readBytes (data' + 33) 2))
+        (seeds curveTag offer (s.readBytes (data + 33) 2))) :
+    readPubkey s' (s'.readU64 (arr' + 8 * 1) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * 1) + 8) := fun q => by
+  obtain ⟨-, o, made, p⟩ := open_place first i big room nd ng
+  obtain ⟨-, o', made', p'⟩ := open_place second i' big' room' nd' ng'
+  rw [one, q] at p'
+  obtain ⟨e, -, -⟩ := in_place p p'.at (apart o o' made made')
+  rw [e] at made'
+  exact kind_text other (digest (made'.symm.trans made))
+
 end PerpUpG0004.CurvePlace
